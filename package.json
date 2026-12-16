@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "fetch:gov": "node scripts/fetch-gov-csv.mjs --months=3",
+    "fetch:gov:12m": "node scripts/fetch-gov-csv.mjs --months=12"
   },
   "dependencies": {
     "dexie": "^4.0.10",

@@ -25,15 +25,30 @@ worker/.dev.vars
 
 # Environment variables & secrets (NEVER COMMIT)
 .env
-.env*
+.env.*
+!.env.example
 *.pem
 *.key
 
-# Data & CSV files (NEVER COMMIT)
+# Data, CSV, exports, backups & inquiry responses (NEVER COMMIT)
 *.csv
 *.CSV
+*.xlsx
+*.xls
 data/
+data/raw/
 worker/data/
+exports/
+backups/
+inquiries/
+surveys/
+bizradar-backup-*.json
+*inquiries*.json
+*survey-responses*.json
+*surveys*.json
+
+# Personal / unrelated local documents (NEVER COMMIT)
+四十五歲那年，我被二十八歲的男人追到失眠1.docx
 
 # Editor directories and files
 .vscode/*

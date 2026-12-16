@@ -14,8 +14,12 @@ describe('第二部分：Cloudflare Worker (bizradar-mailer) 簽章、拒收、�
   let db: D1Database;
   let env: Env;
 
-  const migrationSql = fs.readFileSync(
+  const migrationSql1 = fs.readFileSync(
     path.resolve(__dirname, '../migrations/0001_init.sql'),
+    'utf-8'
+  );
+  const migrationSql2 = fs.readFileSync(
+    path.resolve(__dirname, '../migrations/0002_lite_v1.sql'),
     'utf-8'
   );
 
@@ -29,7 +33,13 @@ describe('第二部分：Cloudflare Worker (bizradar-mailer) 簽章、拒收、�
     });
     db = await mf.getD1Database('DB');
 
-    const statements = migrationSql
+    const cleanSql = (sql: string) =>
+      sql
+        .split('\n')
+        .map((line) => line.replace(/--.*$/, ''))
+        .join('\n');
+
+    const statements = `${cleanSql(migrationSql1)};\n${cleanSql(migrationSql2)}`
       .split(';')
       .map((s) => s.trim())
       .filter(Boolean);
@@ -49,6 +59,14 @@ describe('第二部分：Cloudflare Worker (bizradar-mailer) 簽章、拒收、�
     await db.prepare('DELETE FROM survey_responses').run();
     await db.prepare('DELETE FROM send_log').run();
     await db.prepare('DELETE FROM email_events').run();
+    await db.prepare('DELETE FROM companies').run();
+    await db.prepare('DELETE FROM leads').run();
+    await db.prepare('DELETE FROM activities').run();
+    await db.prepare('DELETE FROM inquiries').run();
+    await db.prepare('DELETE FROM invite_tokens').run();
+    await db.prepare('DELETE FROM customers').run();
+    await db.prepare('DELETE FROM d1_daily_usage').run();
+    await db.prepare('DELETE FROM import_checkpoints').run();
 
     env = {
       DB: db,
