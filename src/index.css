@@ -785,3 +785,486 @@ label {
     display: inline-block;
   }
 }
+
+/* =====================================================================
+ * BizRadar Lite v1 樣式（含手機優先 RWD、逾期標紅、公開問卷與業務快選）
+ * ===================================================================== */
+
+.status-新名單 {
+  background: #e2e8f0;
+  color: #334155;
+}
+.status-待查證 {
+  background: #fef3c7;
+  color: #92400e;
+}
+.status-已聯絡 {
+  background: #dbeafe;
+  color: #1e40af;
+}
+.status-洽談中 {
+  background: #dcfce7;
+  color: #166534;
+}
+.status-已成交 {
+  background: #0f766e;
+  color: #ffffff;
+}
+.status-暫無需求 {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.status-拒收 {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.alert-info {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  color: #134e4a;
+}
+
+.alert-danger {
+  border-color: #ef4444;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.global-quota-banner {
+  background: #991b1b;
+  color: #ffffff;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
+
+.global-info-banner {
+  background: #0f766e;
+  color: #ffffff;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.nav-rep-switcher select {
+  width: auto;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-weight: 600;
+}
+
+.nav-rep-switcher select option {
+  color: #1e293b;
+  background: #ffffff;
+}
+
+.stats-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.stat-box-overdue {
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+.stat-box-overdue .stat-value {
+  color: #b91c1c;
+}
+
+.todo-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.todo-item-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.todo-item-card:hover {
+  border-color: var(--primary);
+  background: #f8fafc;
+}
+
+.card-overdue {
+  border-left: 5px solid #dc2626 !important;
+  border-color: #fca5a5 !important;
+  background: #fff5f5 !important;
+}
+
+.todo-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.todo-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.todo-meta {
+  font-size: 13px;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.todo-item-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.badge-overdue {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.badge-claimed {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.badge-unclaimed {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.consent-warn-tag {
+  display: inline-block;
+  margin-left: 8px;
+  background: #fef3c7;
+  color: #92400e;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Onboarding Gate */
+.onboarding-backdrop {
+  min-height: 100vh;
+  background: linear-gradient(135deg, #1e3a5f 0%, #0f766e 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.onboarding-card {
+  width: min(460px, 100%);
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 28px 24px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+
+.onboarding-brand {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 12px;
+}
+
+.btn-lg {
+  padding: 12px 18px;
+  font-size: 15px;
+}
+
+.rep-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.rep-choice-btn {
+  padding: 12px;
+  font-size: 15px;
+}
+
+/* Customer Quick Ops */
+.quick-ops-card h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--primary);
+}
+
+.status-pill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.soft-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+}
+
+.next-step-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.quick-date-btns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.timeline-item {
+  border-left: 3px solid var(--primary);
+  padding: 6px 12px;
+  background: #f8fafc;
+  border-radius: 0 6px 6px 0;
+}
+
+/* Inquiries */
+.inquiry-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 16px;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.consent-badges-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.inquiry-action-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.inquiry-action-bar input {
+  flex: 1;
+  min-width: 200px;
+}
+
+/* Settings Rep Chips */
+.rep-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rep-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a5f;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.rep-chip-del {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+}
+
+.code-snippet-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.code-snippet-row code {
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+/* Public Survey (Mobile-First) */
+.public-survey-shell {
+  min-height: 100vh;
+  background: #f4f6f9;
+  padding: 16px;
+}
+
+.public-survey-card {
+  max-width: 540px;
+  margin: 0 auto;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 22px 18px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+.public-brand {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.5px;
+}
+
+.survey-section {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #eef2f6;
+}
+
+.survey-q-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--primary);
+  margin-bottom: 10px;
+}
+
+.survey-opt-row {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.survey-opt-row input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.survey-radio-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.survey-chip {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.survey-consent-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.survey-submit-btn {
+  width: 100%;
+  padding: 14px;
+  font-size: 16px;
+}
+
+.survey-optout-btn {
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  background: #ffffff;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+  font-size: 14px;
+}
+
+/* Mobile Responsive (< 768px) */
+@media (max-width: 768px) {
+  .top-nav {
+    height: auto;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .nav-links {
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    order: 3;
+  }
+  .nav-link {
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  .page-container {
+    padding: 12px 12px 36px;
+  }
+  .page-header {
+    flex-direction: column;
+  }
+  .filter-grid,
+  .form-row-2,
+  .advice-grid,
+  .stats-grid-3,
+  .stats-grid-5,
+  .inquiry-details-grid {
+    grid-template-columns: 1fr;
+  }
+  .span-2 {
+    grid-column: span 1;
+  }
+  .todo-item-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .next-step-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .next-step-bar input[type='date'] {
+    width: 100% !important;
+  }
+}
