@@ -65,6 +65,7 @@ describe('第二部分：Cloudflare Worker (bizradar-mailer) 簽章、拒收、�
     await db.prepare('DELETE FROM inquiries').run();
     await db.prepare('DELETE FROM invite_tokens').run();
     await db.prepare('DELETE FROM customers').run();
+    await db.prepare('DELETE FROM app_config').run();
     await db.prepare('DELETE FROM d1_daily_usage').run();
     await db.prepare('DELETE FROM import_checkpoints').run();
 
@@ -146,6 +147,9 @@ describe('第二部分：Cloudflare Worker (bizradar-mailer) 簽章、拒收、�
     expect(getResp.status).toBe(200);
     const getHtml = await getResp.text();
     expect(getHtml).toContain('確定不再收到沃客買的服務資訊？');
+    expect(getHtml).toContain(env.COMPANY_NAME);
+    expect(getHtml).toContain(env.COMPANY_ADDRESS);
+    expect(getHtml).toContain(env.COMPANY_PHONE);
 
     const supBefore = await db
       .prepare('SELECT * FROM suppressions WHERE key = ?')
@@ -166,6 +170,9 @@ describe('第二部分：Cloudflare Worker (bizradar-mailer) 簽章、拒收、�
     expect(postResp.status).toBe(200);
     const postHtml = await postResp.text();
     expect(postHtml).toContain('已完成拒收');
+    expect(postHtml).toContain(env.COMPANY_NAME);
+    expect(postHtml).toContain(env.COMPANY_ADDRESS);
+    expect(postHtml).toContain(env.COMPANY_PHONE);
 
     const supTax = await db
       .prepare('SELECT * FROM suppressions WHERE key = ?')
@@ -366,5 +373,56 @@ describe('第二部分：Cloudflare Worker (bizradar-mailer) 簽章、拒收、�
       .first<{ reason: string; source: string }>();
     expect(sup?.reason).toBe('bounced');
     expect(sup?.source).toBe('bounce');
+  });
+
+  it('防呆檢查：若設定頁清空公司地址或電話，/send 與 /api/invitations/tokens 自動停用並回傳提示', async () => {
+    await db
+      .prepare('INSERT OR REPLACE INTO app_config (key, value) VALUES (?, ?)')
+      .bind(
+        'sharedSettings',
+        JSON.stringify({
+          companyName: '沃客買創業投資股份有限公司',
+          companyAddress: '',
+          companyPhone: '',
+        })
+      )
+      .run();
+
+    const invResp = await worker.fetch(
+      new Request('https://worker.example.com/api/invitations/tokens', {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost:5173',
+          Authorization: `Bearer ${env.APP_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ taxIds: ['20828393'], channel: 'letter' }),
+      }),
+      env
+    );
+    expect(invResp.status).toBe(400);
+    const invJson = (await invResp.json()) as { error: string };
+    expect(invJson.error).toBe('請先到設定頁填寫公司地址與電話');
+
+    const sendResp = await worker.fetch(
+      new Request('https://worker.example.com/send', {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost:5173',
+          Authorization: `Bearer ${env.APP_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          taxId: '20828393',
+          to: 'test@example.com',
+          subject: '主旨',
+          text: '內文',
+        }),
+      }),
+      env
+    );
+    expect(sendResp.status).toBe(400);
+    const sendJson = (await sendResp.json()) as { error: string };
+    expect(sendJson.error).toBe('請先到設定頁填寫公司地址與電話');
   });
 });

@@ -274,7 +274,7 @@ export const ImportPage: React.FC = () => {
       {quota && (
         <div className="card">
           <div className="section-title-row">
-            <strong>📊 Cloudflare D1 今日寫入額度（{quota.resetNote}）</strong>
+            <strong>📊 Cloudflare D1 今日寫入額度（帳號共用額度｜{quota.resetNote}）</strong>
             <span>
               已用 <strong>{quota.writesCount.toLocaleString()}</strong> / 安全上限{' '}
               <strong>{quota.dailyWriteLimit.toLocaleString()}</strong>（剩餘{' '}

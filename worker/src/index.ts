@@ -50,6 +50,61 @@ export interface Env {
 }
 
 const DEFAULT_SALES_REPS = ['Sam', '業務A', '業務B'];
+const MISSING_COMPANY_CONTACT_ERROR = '請先到設定頁填寫公司地址與電話';
+
+function isBlankOrPlaceholder(value?: unknown): boolean {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  return !trimmed || /^[＿_]+$/.test(trimmed);
+}
+
+interface EffectiveCompanyContact {
+  companyName: string;
+  companyAddress: string;
+  companyPhone: string;
+  companyWebsite: string;
+}
+
+function resolveEffectiveCompanyContact(
+  env: Env,
+  savedSharedSettings?: Record<string, unknown>
+): EffectiveCompanyContact {
+  const hasSaved =
+    savedSharedSettings && typeof savedSharedSettings === 'object';
+  const pick = (key: string, envFallback?: string): string => {
+    if (hasSaved && Object.prototype.hasOwnProperty.call(savedSharedSettings, key)) {
+      const val = savedSharedSettings[key];
+      return typeof val === 'string' ? val.trim() : '';
+    }
+    return (envFallback || '').trim();
+  };
+
+  return {
+    companyName: pick('companyName', env.COMPANY_NAME || '沃客買創業投資股份有限公司'),
+    companyAddress: pick('companyAddress', env.COMPANY_ADDRESS),
+    companyPhone: pick('companyPhone', env.COMPANY_PHONE),
+    companyWebsite: pick('companyWebsite', env.COMPANY_WEBSITE || 'https://workmateiia.com'),
+  };
+}
+
+function isCompanyContactComplete(contact: EffectiveCompanyContact): boolean {
+  return (
+    !isBlankOrPlaceholder(contact.companyName) &&
+    !isBlankOrPlaceholder(contact.companyAddress) &&
+    !isBlankOrPlaceholder(contact.companyPhone)
+  );
+}
+
+function renderCompanyFooterHtml(contact: {
+  companyName: string;
+  companyAddress: string;
+  companyPhone: string;
+}): string {
+  return `<div style="margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;line-height:1.6;">
+      <div>${escapeHtml(contact.companyName)}</div>
+      <div>地址：${escapeHtml(contact.companyAddress)}</div>
+      <div>電話：${escapeHtml(contact.companyPhone)}</div>
+    </div>`;
+}
 
 function getCorsHeaders(
   request: Request,
@@ -204,9 +259,10 @@ function renderSurveyHtml(params: {
   actionUrl: string;
   optOutUrl: string;
   companyName: string;
+  companyAddress: string;
   companyPhone: string;
 }): string {
-  const { actionUrl, optOutUrl, companyName, companyPhone } = params;
+  const { actionUrl, optOutUrl, companyName, companyAddress, companyPhone } = params;
   return `<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -289,7 +345,7 @@ function renderSurveyHtml(params: {
 
     <div class="notice">
       <p style="margin:4px 0;"><strong>個資告知：</strong>若您僅勾選「同意本次回覆」，我們僅會回覆此次詢問，不會將您納入後續行銷名單。</p>
-      <p style="margin:4px 0;"><strong>聯絡窗口：</strong>${escapeHtml(companyName)}（電話：${escapeHtml(companyPhone)}）</p>
+      <p style="margin:4px 0;"><strong>聯絡窗口：</strong>${escapeHtml(companyName)}｜地址：${escapeHtml(companyAddress)}｜電話：${escapeHtml(companyPhone)}</p>
     </div>
   </div>
 </body>
@@ -500,8 +556,23 @@ export default {
             cors.headers
           );
         }
+        const savedShared = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const senderContact = resolveEffectiveCompanyContact(env, savedShared);
         return jsonResponse(
-          { ok: true, valid: true, alreadySubmitted: false },
+          {
+            ok: true,
+            valid: true,
+            alreadySubmitted: false,
+            senderInfo: {
+              companyName: senderContact.companyName,
+              companyAddress: senderContact.companyAddress,
+              companyPhone: senderContact.companyPhone,
+            },
+          },
           200,
           cors.headers
         );
@@ -647,12 +718,19 @@ export default {
           .bind(nowIso, token)
           .run();
 
+        const optOutShared = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const optOutContact = resolveEffectiveCompanyContact(env, optOutShared);
         return htmlResponse(`<!doctype html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>已完成拒收｜沃客買</title></head>
 <body style="font-family:'Microsoft JhengHei',sans-serif;background:#f4f6f9;display:flex;justify-content:center;align-items:center;min-height:90vh;margin:0;padding:16px;">
   <div style="background:#fff;border:1px solid #dce1e7;border-radius:10px;max-width:440px;width:100%;padding:28px 24px;text-align:center;">
     <h1 style="font-size:20px;color:#0f766e;margin-top:0;">已為您設定不再聯絡</h1>
     <p style="font-size:14px;color:#475569;">我們已將貴公司加入永久拒收名單，不會再打擾您。</p>
+    ${renderCompanyFooterHtml(optOutContact)}
   </div>
 </body></html>`);
       }
@@ -678,12 +756,19 @@ export default {
             200
           );
         }
+        const surveyShared = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const surveyContact = resolveEffectiveCompanyContact(env, surveyShared);
         return htmlResponse(
           renderSurveyHtml({
             actionUrl: `/q/${encodeURIComponent(token)}`,
             optOutUrl: `/q/${encodeURIComponent(token)}/opt-out`,
-            companyName: env.COMPANY_NAME || '沃客買創業投資股份有限公司',
-            companyPhone: env.COMPANY_PHONE || '請見信件聯絡資訊',
+            companyName: surveyContact.companyName || '沃客買創業投資股份有限公司',
+            companyAddress: surveyContact.companyAddress || '請見信件聯絡資訊',
+            companyPhone: surveyContact.companyPhone || '請見信件聯絡資訊',
           })
         );
       }
@@ -754,6 +839,12 @@ export default {
         }
 
         const actionUrl = `/u?id=${encodeURIComponent(taxId)}&sig=${encodeURIComponent(sig)}`;
+        const uShared = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const uContact = resolveEffectiveCompanyContact(env, uShared);
         return htmlResponse(`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -777,6 +868,7 @@ export default {
       <input type="hidden" name="sig" value="${escapeHtml(sig)}">
       <button type="submit">確認拒收</button>
     </form>
+    ${renderCompanyFooterHtml(uContact)}
   </div>
 </body>
 </html>`);
@@ -811,6 +903,12 @@ export default {
           nowIso
         );
 
+        const postUShared = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const postUContact = resolveEffectiveCompanyContact(env, postUShared);
         return htmlResponse(`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -827,6 +925,7 @@ export default {
   <div class="box">
     <h1>已完成拒收</h1>
     <p>我們已將貴公司及相關聯絡信箱自發送名單中永久移除，不會再寄送服務資訊打擾您。</p>
+    ${renderCompanyFooterHtml(postUContact)}
   </div>
 </body>
 </html>`);
@@ -844,12 +943,25 @@ export default {
           );
         }
 
+        const legacySurveyShared = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const legacySurveyContact = resolveEffectiveCompanyContact(
+          env,
+          legacySurveyShared
+        );
         return htmlResponse(
           renderSurveyHtml({
             actionUrl: `/s?id=${encodeURIComponent(taxId)}&sig=${encodeURIComponent(sig)}`,
             optOutUrl: `/u?id=${encodeURIComponent(taxId)}&sig=${encodeURIComponent(sig)}`,
-            companyName: env.COMPANY_NAME || '沃客買創業投資股份有限公司',
-            companyPhone: env.COMPANY_PHONE || '請見信件聯絡資訊',
+            companyName:
+              legacySurveyContact.companyName || '沃客買創業投資股份有限公司',
+            companyAddress:
+              legacySurveyContact.companyAddress || '請見信件聯絡資訊',
+            companyPhone:
+              legacySurveyContact.companyPhone || '請見信件聯絡資訊',
           })
         );
       }
@@ -1070,11 +1182,17 @@ export default {
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM customers').first<{ cnt: number }>(),
         ]);
 
+        const effectiveContact = resolveEffectiveCompanyContact(env, sharedSettings);
+        const mergedSharedSettings = {
+          ...effectiveContact,
+          ...sharedSettings,
+        };
+
         return jsonResponse(
           {
             ok: true,
             salesReps,
-            sharedSettings,
+            sharedSettings: mergedSharedSettings,
             quota,
             pendingInquiryCount: Number(pendingInqRow?.cnt || 0),
             counts: {
@@ -2212,6 +2330,20 @@ export default {
 
       // 2m. POST /api/invitations/tokens -> 產生多家企業邀請函專屬問卷與拒收 QR 連結（自動排除拒收與既有客戶）
       if (path === '/api/invitations/tokens' && method === 'POST') {
+        const savedSharedForInv = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const contactForInv = resolveEffectiveCompanyContact(env, savedSharedForInv);
+        if (!isCompanyContactComplete(contactForInv)) {
+          return jsonResponse(
+            { ok: false, error: MISSING_COMPANY_CONTACT_ERROR },
+            400,
+            cors.headers
+          );
+        }
+
         const body = (await request.json().catch(() => ({}))) as {
           taxIds?: string[];
           channel?: 'letter' | 'email';
@@ -2753,11 +2885,17 @@ export default {
           env.DB.prepare('SELECT COUNT(*) AS cnt FROM customers').first<{ cnt: number }>(),
         ]);
 
+        const effectiveContact = resolveEffectiveCompanyContact(env, sharedSettings);
+        const mergedSharedSettings = {
+          ...effectiveContact,
+          ...sharedSettings,
+        };
+
         return jsonResponse(
           {
             ok: true,
             salesReps,
-            sharedSettings,
+            sharedSettings: mergedSharedSettings,
             counts: {
               suppressions: Number(supCnt?.cnt || 0),
               customers: Number(custCnt?.cnt || 0),
@@ -2875,6 +3013,20 @@ export default {
 
       // POST /send {taxId,to,subject,text}
       if (path === '/send' && method === 'POST') {
+        const savedSharedForSend = await getConfigJson<Record<string, unknown>>(
+          env.DB,
+          'sharedSettings',
+          {}
+        );
+        const contactForSend = resolveEffectiveCompanyContact(env, savedSharedForSend);
+        if (!isCompanyContactComplete(contactForSend)) {
+          return jsonResponse(
+            { ok: false, error: MISSING_COMPANY_CONTACT_ERROR },
+            400,
+            cors.headers
+          );
+        }
+
         const body = (await request.json().catch(() => null)) as {
           taxId?: string;
           to?: string;
@@ -2951,7 +3103,11 @@ export default {
 
         const finalText = rawText
           .replace(/\{\{問卷連結\}\}/g, surveyUrl)
-          .replace(/\{\{拒收連結\}\}/g, unsubUrl);
+          .replace(/\{\{拒收連結\}\}/g, unsubUrl)
+          .replace(/\{\{公司全名\}\}/g, contactForSend.companyName)
+          .replace(/\{\{地址\}\}/g, contactForSend.companyAddress)
+          .replace(/\{\{電話\}\}/g, contactForSend.companyPhone)
+          .replace(/\{\{官網\}\}/g, contactForSend.companyWebsite);
 
         const resendResp = await fetch('https://api.resend.com/emails', {
           method: 'POST',

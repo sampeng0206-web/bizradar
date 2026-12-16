@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import Papa from 'papaparse';
 import QRCode from 'qrcode';
 import {
@@ -9,6 +10,10 @@ import {
   sendInvitationEmail,
 } from '../lib/api';
 import { DEFAULT_SETTINGS, formatRecommendedServicesPitch } from '../lib/services';
+import {
+  isCompanyContactComplete,
+  MISSING_COMPANY_CONTACT_MESSAGE,
+} from '../lib/templates';
 import { AppSettings } from '../types';
 import { FollowedLeadItem } from '../types/v1';
 
@@ -161,7 +166,16 @@ export const ApprovalQueuePage: React.FC = () => {
     }
   };
 
+  const companyContactComplete = useMemo(
+    () => isCompanyContactComplete(settings),
+    [settings.companyName, settings.companyAddress, settings.companyPhone]
+  );
+
   const handleSendEmails = async () => {
+    if (!companyContactComplete) {
+      setError(MISSING_COMPANY_CONTACT_MESSAGE);
+      return;
+    }
     if (eligibleEmailLeads.length === 0) return;
     setSendingEmail(true);
     setEmailProgress({
@@ -215,6 +229,10 @@ export const ApprovalQueuePage: React.FC = () => {
   };
 
   const handlePreparePrintBatch = async () => {
+    if (!companyContactComplete) {
+      setError(MISSING_COMPANY_CONTACT_MESSAGE);
+      return;
+    }
     if (eligiblePrintLeads.length === 0) return;
     setSigningPrint(true);
     setToast('');
@@ -319,7 +337,16 @@ export const ApprovalQueuePage: React.FC = () => {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={sendingEmail || eligibleEmailLeads.length === 0}
+              disabled={
+                !companyContactComplete ||
+                sendingEmail ||
+                eligibleEmailLeads.length === 0
+              }
+              title={
+                !companyContactComplete
+                  ? MISSING_COMPANY_CONTACT_MESSAGE
+                  : undefined
+              }
               onClick={handleSendEmails}
             >
               📧 寄送 Email（{eligibleEmailLeads.length} 家）
@@ -327,7 +354,16 @@ export const ApprovalQueuePage: React.FC = () => {
             <button
               type="button"
               className="btn btn-accent"
-              disabled={signingPrint || eligiblePrintLeads.length === 0}
+              disabled={
+                !companyContactComplete ||
+                signingPrint ||
+                eligiblePrintLeads.length === 0
+              }
+              title={
+                !companyContactComplete
+                  ? MISSING_COMPANY_CONTACT_MESSAGE
+                  : undefined
+              }
               onClick={handlePreparePrintBatch}
             >
               {signingPrint
@@ -336,6 +372,17 @@ export const ApprovalQueuePage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {!companyContactComplete && (
+          <div className="card alert-danger">
+            <div className="section-title-row">
+              <strong>⚠️ {MISSING_COMPANY_CONTACT_MESSAGE}</strong>
+              <Link to="/settings" className="btn btn-primary btn-sm">
+                前往設定頁填寫
+              </Link>
+            </div>
+          </div>
+        )}
 
         {toast && <div className="card alert-info"><strong>{toast}</strong></div>}
         {error && <div className="card alert-danger"><strong>⚠️ {error}</strong></div>}
@@ -357,7 +404,17 @@ export const ApprovalQueuePage: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
+                  disabled={!companyContactComplete}
+                  title={
+                    !companyContactComplete
+                      ? MISSING_COMPANY_CONTACT_MESSAGE
+                      : undefined
+                  }
                   onClick={() => {
+                    if (!companyContactComplete) {
+                      setError(MISSING_COMPANY_CONTACT_MESSAGE);
+                      return;
+                    }
                     setPrintMode('letters');
                     setTimeout(() => window.print(), 100);
                   }}

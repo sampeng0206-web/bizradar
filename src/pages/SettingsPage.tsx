@@ -17,6 +17,10 @@ import {
   readLegacyIndexedDBSnapshot,
 } from '../lib/legacyMigration';
 import { DEFAULT_SETTINGS } from '../lib/services';
+import {
+  isCompanyContactComplete,
+  MISSING_COMPANY_CONTACT_MESSAGE,
+} from '../lib/templates';
 import { AppSettings } from '../types';
 import { D1QuotaStatus } from '../types/v1';
 
@@ -290,16 +294,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {/* 3. 免費額度監控 */}
       {quota && (
         <div className="card">
-          <h2>3. 免費方案額度狀態</h2>
+          <h2>3. 免費方案額度狀態（帳號共用額度）</h2>
           <div className="form-row-2">
             <div className="stat-box">
               <span className="stat-label">
-                D1 今日寫入量（{quota.d1.resetNote}）
+                D1 今日寫入量（帳號共用額度｜{quota.d1.resetNote}）
               </span>
               <strong className="stat-value">
                 {quota.d1.writesCount.toLocaleString()} /{' '}
                 {quota.d1.dailyWriteLimit.toLocaleString()}
               </strong>
+              <span className="muted-code">
+                同 Cloudflare 帳號內所有專案（含 bizradar-db 與 life_trigger_db）共用每日免費額度
+              </span>
             </div>
             <div className="stat-box">
               <span className="stat-label">Resend 今日寄信量（台灣時間）</span>
@@ -369,6 +376,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {/* 5. 公司簽名與信件範本 */}
       <form className="card" onSubmit={handleSaveSharedTemplates}>
         <h2>5. 公司聯絡資訊與邀請函範本（全團隊共用）</h2>
+        {!isCompanyContactComplete(settings) && (
+          <div
+            className="alert-danger"
+            style={{ padding: 10, borderRadius: 6, marginBottom: 12 }}
+          >
+            <strong>
+              ⚠️ {MISSING_COMPANY_CONTACT_MESSAGE}（未填寫完整前，邀請函列印與寄信按鈕將自動停用）
+            </strong>
+          </div>
+        )}
         <div className="filter-grid">
           <label>
             公司全名

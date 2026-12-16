@@ -532,6 +532,11 @@ export function checkPublicSurveyToken(token: string): Promise<{
   valid: boolean;
   alreadySubmitted?: boolean;
   error?: string;
+  senderInfo?: {
+    companyName?: string;
+    companyAddress?: string;
+    companyPhone?: string;
+  };
 }> {
   return apiRequest(`/api/public/q/${encodeURIComponent(token)}`, {
     method: 'GET',

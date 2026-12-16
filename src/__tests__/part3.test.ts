@@ -9,6 +9,7 @@ import { autoMapHeaders, parseCsvTextWithMapping } from '../lib/csvParser';
 import { applySyncPayload, sendSingleApprovedEmail } from '../lib/sync';
 import {
   checkMissingRequiredSettings,
+  isCompanyContactComplete,
   renderTemplateText,
 } from '../lib/templates';
 import { DEFAULT_SETTINGS } from '../lib/services';
@@ -77,6 +78,23 @@ describe('第三部分：範本渲染、寄送檢查、Worker 同步回寫（拒
     });
     expect(missing).toContain('Worker 網址');
     expect(missing).toContain('APP_TOKEN');
+
+    // 正式公司資料預設值與清空防呆檢查
+    expect(DEFAULT_SETTINGS.companyName).toBe('沃客買創業投資股份有限公司');
+    expect(DEFAULT_SETTINGS.companyAddress).toBe(
+      '221新北市汐止區新台五路一段99號19樓之10'
+    );
+    expect(DEFAULT_SETTINGS.companyPhone).toBe('02-2697-1176');
+    expect(isCompanyContactComplete(DEFAULT_SETTINGS)).toBe(true);
+    expect(
+      isCompanyContactComplete({ ...DEFAULT_SETTINGS, companyAddress: '' })
+    ).toBe(false);
+    expect(
+      isCompanyContactComplete({ ...DEFAULT_SETTINGS, companyPhone: '   ' })
+    ).toBe(false);
+    expect(
+      isCompanyContactComplete({ ...DEFAULT_SETTINGS, companyAddress: '＿＿＿' })
+    ).toBe(false);
   });
 
   it('Email 寄送：200 更新為已寄Email且 contactCount+1；409 標記排除；429 停止並回報今日已達上限', async () => {

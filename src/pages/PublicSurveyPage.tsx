@@ -5,6 +5,7 @@ import {
   submitPublicOptOut,
   submitPublicSurvey,
 } from '../lib/api';
+import { DEFAULT_SETTINGS } from '../lib/services';
 
 const SERVICE_OPTIONS = [
   '找錢（貸款／補助／募資）',
@@ -36,6 +37,11 @@ export const PublicSurveyPage: React.FC = () => {
   const [consentThisReply, setConsentThisReply] = useState(false);
   const [consentFollowup, setConsentFollowup] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [senderInfo, setSenderInfo] = useState({
+    companyName: DEFAULT_SETTINGS.companyName,
+    companyAddress: DEFAULT_SETTINGS.companyAddress,
+    companyPhone: DEFAULT_SETTINGS.companyPhone,
+  });
 
   useEffect(() => {
     if (!token) {
@@ -44,6 +50,16 @@ export const PublicSurveyPage: React.FC = () => {
     }
     checkPublicSurveyToken(token)
       .then((res) => {
+        if (res.senderInfo) {
+          setSenderInfo({
+            companyName:
+              res.senderInfo.companyName || DEFAULT_SETTINGS.companyName,
+            companyAddress:
+              res.senderInfo.companyAddress || DEFAULT_SETTINGS.companyAddress,
+            companyPhone:
+              res.senderInfo.companyPhone || DEFAULT_SETTINGS.companyPhone,
+          });
+        }
         if (res.valid) setStatus('ready');
         else if (res.alreadySubmitted) setStatus('already_used');
         else setStatus('invalid');
@@ -109,7 +125,7 @@ export const PublicSurveyPage: React.FC = () => {
   return (
     <div className="public-survey-shell">
       <div className="public-survey-card">
-        <div className="public-brand">沃客買創業投資股份有限公司</div>
+        <div className="public-brand">{senderInfo.companyName}</div>
 
         {status === 'checking' && (
           <p className="muted" style={{ textAlign: 'center', padding: '24px 0' }}>
@@ -285,6 +301,22 @@ export const PublicSurveyPage: React.FC = () => {
             </p>
           </>
         )}
+
+        <div
+          className="muted"
+          style={{
+            fontSize: 12,
+            marginTop: 16,
+            paddingTop: 12,
+            borderTop: '1px solid #e2e8f0',
+            lineHeight: 1.6,
+            textAlign: 'center',
+          }}
+        >
+          <div>{senderInfo.companyName}</div>
+          <div>地址：{senderInfo.companyAddress}</div>
+          <div>電話：{senderInfo.companyPhone}</div>
+        </div>
       </div>
     </div>
   );
