@@ -1,6 +1,7 @@
 export const LEAD_STATUSES_V1 = [
   '新名單',
   '待查證',
+  '已寄紙本',
   '已聯絡',
   '洽談中',
   '已成交',
@@ -16,6 +17,7 @@ export const ACTIVITY_TYPES_V1 = [
   '電話',
   '回覆',
   '會議',
+  '退件',
 ] as const;
 
 export type ActivityTypeV1 = (typeof ACTIVITY_TYPES_V1)[number];
@@ -26,7 +28,7 @@ export const LEGACY_STATUS_MAP: Record<string, LeadStatusV1> = {
   待核准: '待查證',
   退件: '待查證',
   已寄Email: '已聯絡',
-  已寄紙本: '已聯絡',
+  已寄紙本: '已寄紙本',
   未回覆: '已聯絡',
   有興趣: '洽談中',
   洽談中: '洽談中',
@@ -80,6 +82,8 @@ export interface CompanyListItem {
   setupDate: string;
   setupMonth: string;
   score: number;
+  sameAddressCount?: number;
+  isLikelyBusinessCenter?: boolean;
   inLeads: boolean;
   leadStatus: LeadStatusV1 | null;
   ownerName: string;
@@ -87,6 +91,9 @@ export interface CompanyListItem {
   nextStepDate: string;
   email: string;
   phone: string;
+  website?: string;
+  letterSentDate?: string;
+  isLetterBounced?: boolean;
   recommendedServices: string[];
 }
 
@@ -100,6 +107,8 @@ export interface FollowedLeadItem {
   capital: number;
   setupDate: string;
   score: number;
+  sameAddressCount?: number;
+  isLikelyBusinessCenter?: boolean;
   status: LeadStatusV1;
   recommendedServices: string[];
   recommendedReasons: string[];
@@ -113,6 +122,8 @@ export interface FollowedLeadItem {
   website: string;
   contactCount: number;
   lastContactAt: string;
+  letterSentDate?: string;
+  isLetterBounced?: boolean;
   marketingConsent: boolean;
   updatedAt: string;
   isOverdue: boolean;
@@ -163,6 +174,8 @@ export interface CustomerDetailResponse {
     setupDate: string;
     setupMonth: string;
     score: number;
+    sameAddressCount?: number;
+    isLikelyBusinessCenter?: boolean;
   } | null;
   lead: {
     taxId: string;
@@ -183,6 +196,8 @@ export interface CustomerDetailResponse {
     demandFound: boolean;
     contactCount: number;
     lastContactAt: string;
+    letterSentDate?: string;
+    isLetterBounced?: boolean;
     marketingConsent: boolean;
     createdAt: string;
     updatedAt: string;

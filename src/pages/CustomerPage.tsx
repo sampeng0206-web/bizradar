@@ -5,6 +5,7 @@ import {
   fetchCustomerDetail,
   fetchSharedSettings,
   getStoredConfig,
+  markLettersBounced,
   patchCustomerLead,
 } from '../lib/api';
 import { inferOrgType } from '../lib/csvParser';
@@ -56,14 +57,14 @@ export const CustomerPage: React.FC = () => {
   const [nextStepDate, setNextStepDate] = useState('');
   const [savingNext, setSavingNext] = useState(false);
 
-  // 聯絡資料與負責人
+  // 聯絡資料與負責人（僅業務手動填寫公司電話與官網／粉專；Email 僅由問卷帶入）
   const [ownerName, setOwnerName] = useState('');
-  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [website, setWebsite] = useState('');
   const [notes, setNotes] = useState('');
   const [savingInfo, setSavingInfo] = useState(false);
   const [enriching, setEnriching] = useState(false);
+  const [bouncing, setBouncing] = useState(false);
 
   const serviceMap = useMemo(() => getServiceMap(DEFAULT_SERVICES), []);
 
@@ -81,7 +82,6 @@ export const CustomerPage: React.FC = () => {
       setNextStep(res.lead?.nextStep || '');
       setNextStepDate(res.lead?.nextStepDate || '');
       setOwnerName(res.lead?.ownerName || currentRep || '');
-      setEmail(res.lead?.email || '');
       setPhone(res.lead?.phone || '');
       setWebsite(res.lead?.website || '');
       setNotes(res.lead?.notes || '');
@@ -111,12 +111,12 @@ export const CustomerPage: React.FC = () => {
       setupDate: c.setupDate,
       orgType,
       businessItems: detail.lead?.businessItems || [],
-      email: detail.lead?.email || email,
+      email: detail.lead?.email || '',
       website: detail.lead?.website || website,
       notes: detail.lead?.notes || notes,
       demandFound: detail.lead?.demandFound,
     });
-  }, [detail, email, website, notes]);
+  }, [detail, website, notes]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -191,7 +191,7 @@ export const CustomerPage: React.FC = () => {
     }
   };
 
-  // 儲存聯絡資料並重算分數
+  // 儲存聯絡資料並重算分數（不寫入 email，email 僅由客戶填寫問卷提供）
   const handleSaveContactInfo = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingInfo(true);
@@ -199,7 +199,6 @@ export const CustomerPage: React.FC = () => {
       const nextScore = computedAdvice?.score ?? detail?.company?.score ?? 0;
       await patchCustomerLead(taxId, {
         ownerName,
-        email,
         phone,
         website,
         notes,
@@ -214,6 +213,25 @@ export const CustomerPage: React.FC = () => {
       showToast(`❌ ${err instanceof Error ? err.message : '儲存失敗'}`);
     } finally {
       setSavingInfo(false);
+    }
+  };
+
+  // 一鍵登記紙本退件（自動標示退件並移至待查證）
+  const handleMarkBounced = async () => {
+    const reason = window.prompt(
+      '請輸入退件原因（選填，例如：查無此公司、遷移不明、地址錯誤）：',
+      '查無此公司／遷移不明'
+    );
+    if (reason === null) return;
+    setBouncing(true);
+    try {
+      await markLettersBounced([taxId], reason.trim());
+      showToast('⚠️ 已登記紙本退件，並自動標示與移至「待查證」');
+      await loadDetail();
+    } catch (err) {
+      showToast(`❌ 退件登記失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBouncing(false);
     }
   };
 
@@ -238,7 +256,7 @@ export const CustomerPage: React.FC = () => {
         setupDate: detail.company.setupDate,
         orgType,
         businessItems: res.businessItems,
-        email,
+        email: detail.lead?.email || '',
         website,
         notes,
       });
@@ -321,6 +339,19 @@ export const CustomerPage: React.FC = () => {
             {detail.isCustomer && (
               <span className="badge badge-org">既有客戶</span>
             )}
+            {company?.isLikelyBusinessCenter && (
+              <span className="badge badge-bizcenter">
+                🏢 可能為商務中心（同址 {company.sameAddressCount} 家）
+              </span>
+            )}
+            {lead?.letterSentDate && (
+              <span className="badge badge-claimed">
+                📮 已寄紙本 {lead.letterSentDate}
+              </span>
+            )}
+            {lead?.isLetterBounced && (
+              <span className="badge badge-overdue">⚠️ 紙本退件（待查證）</span>
+            )}
           </div>
           <h1 style={{ marginTop: 8 }}>{company?.name || taxId}</h1>
           <p className="subtitle">
@@ -329,9 +360,24 @@ export const CustomerPage: React.FC = () => {
             {((company?.capital || 0) / 10000).toLocaleString()} 萬 ｜ 設立日：
             {company?.setupDate || '-'}
           </p>
-          <p className="subtitle">地址：{company?.address || '-'}</p>
+          <p className="subtitle">
+            地址：{company?.address || '-'}
+            {(company?.sameAddressCount || 1) > 1
+              ? `（此地址共登記 ${company?.sameAddressCount} 家企業${
+                  company?.isLikelyBusinessCenter ? ' — 可能為商務中心' : ''
+                }）`
+              : ''}
+          </p>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={bouncing}
+            onClick={handleMarkBounced}
+          >
+            {bouncing ? '登記中...' : '↩️ 登記紙本退件'}
+          </button>
           <a
             href={`https://www.google.com/search?q=${encodeURIComponent(
               `${company?.name || ''} ${taxId}`
@@ -543,35 +589,33 @@ export const CustomerPage: React.FC = () => {
                 ))}
               </select>
             </label>
-            <div className="form-row-2">
-              <label>
-                公開商務 Email
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="contact@example.com"
-                />
-              </label>
-              <label>
-                聯絡電話
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="02-xxxx-xxxx"
-                />
-              </label>
-            </div>
             <label>
-              官方網站／粉專
+              公司電話（公開聯絡電話）
+              <input
+                type="text"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="例如：02-2345-6789"
+              />
+            </label>
+            <label>
+              官網／粉專網址
               <input
                 type="text"
                 value={website}
                 onChange={(e) => setWebsite(e.target.value)}
-                placeholder="https://..."
+                placeholder="https://... 或 Facebook／IG 粉專網址"
               />
             </label>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {lead?.email ? (
+                <>
+                  客戶問卷提供之 Email（唯讀）：<strong>{lead.email}</strong>
+                </>
+              ) : (
+                '註：不提供手動填寫 Email，Email 僅由客戶填寫問卷時主動提供。'
+              )}
+            </div>
             <label>
               備註
               <textarea

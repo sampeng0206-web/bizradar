@@ -149,6 +149,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   emailSubjectTemplate: DEFAULT_EMAIL_SUBJECT,
   emailBodyTemplate: DEFAULT_EMAIL_BODY,
   letterBodyTemplate: DEFAULT_LETTER_BODY,
+  labelFormat: '3x7',
   services: DEFAULT_SERVICES,
   weights: DEFAULT_WEIGHTS,
   lastSyncAt: '',

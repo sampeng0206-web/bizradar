@@ -123,6 +123,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         companyAddress: settings.companyAddress,
         companyPhone: settings.companyPhone,
         companyWebsite: settings.companyWebsite,
+        labelFormat: settings.labelFormat || '3x7',
         emailSubjectTemplate: settings.emailSubjectTemplate,
         emailBodyTemplate: settings.emailBodyTemplate,
         letterBodyTemplate: settings.letterBodyTemplate,
@@ -426,6 +427,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 setSettings({ ...settings, companyWebsite: e.target.value })
               }
             />
+          </label>
+          <label className="span-2">
+            A4 地址標籤貼紙格式（邀請函頁列印標籤用）
+            <select
+              value={settings.labelFormat || '3x7'}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  labelFormat: e.target.value as '3x7' | '2x7',
+                })
+              }
+            >
+              <option value="3x7">3×7（每張 A4 共 21 格｜常見標準地址貼紙）</option>
+              <option value="2x7">2×7（每張 A4 共 14 格｜寬版大字地址貼紙）</option>
+            </select>
           </label>
         </div>
         <div className="form-row-2" style={{ marginTop: 12 }}>

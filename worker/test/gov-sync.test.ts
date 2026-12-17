@@ -268,4 +268,108 @@ describe('最新三個月預設篩選、78,000 安全額度與 Cron 自動同步
       .first();
     expect(chunkLeft).toBeNull();
   });
+
+  it('同址達 5 家以上自動標示可能為商務中心、可篩選且不自動排除；紙本寄出與退件登記自動移至待查證', async () => {
+    const sharedAddr = '臺北市信義區信義路4段415號7樓之3';
+    for (let i = 1; i <= 5; i++) {
+      await db
+        .prepare(
+          "INSERT INTO companies (tax_id, name, company_type, city, address, representative, capital, setup_date, setup_month, score) VALUES (?, ?, '公司', '臺北市', ?, '張三', 1000000, '2026-10-10', '2026-10', 70)"
+        )
+        .bind(`5000000${i}`, `商務中心公司${i}`, sharedAddr)
+        .run();
+    }
+    await db
+      .prepare(
+        "INSERT INTO companies (tax_id, name, company_type, city, address, representative, capital, setup_date, setup_month, score) VALUES ('60000001', '獨立地址公司', '公司', '臺北市', '臺北市大安區忠孝東路4段1號', '李四', 2000000, '2026-10-12', '2026-10', 75)"
+      )
+      .run();
+
+    // 預設不自動排除商務中心（6 家皆顯示），且同址 5 家標記 isLikelyBusinessCenter=true
+    const resAll = await worker.fetch(
+      new Request('https://worker.test/api/companies', { headers: authHeaders() }),
+      env
+    );
+    const jsonAll = (await resAll.json()) as {
+      total: number;
+      items: Array<{ taxId: string; sameAddressCount: number; isLikelyBusinessCenter: boolean }>;
+    };
+    expect(jsonAll.total).toBe(6);
+    const bcItem = jsonAll.items.find((i) => i.taxId === '50000001')!;
+    const normalItem = jsonAll.items.find((i) => i.taxId === '60000001')!;
+    expect(bcItem.sameAddressCount).toBe(5);
+    expect(bcItem.isLikelyBusinessCenter).toBe(true);
+    expect(normalItem.sameAddressCount).toBe(1);
+    expect(normalItem.isLikelyBusinessCenter).toBe(false);
+
+    // businessCenter=only 與 businessCenter=exclude 篩選
+    const resOnly = await worker.fetch(
+      new Request('https://worker.test/api/companies?businessCenter=only', {
+        headers: authHeaders(),
+      }),
+      env
+    );
+    expect(((await resOnly.json()) as { total: number }).total).toBe(5);
+
+    const resExcl = await worker.fetch(
+      new Request('https://worker.test/api/companies?businessCenter=exclude', {
+        headers: authHeaders(),
+      }),
+      env
+    );
+    expect(((await resExcl.json()) as { total: number }).total).toBe(1);
+
+    // 一鍵標記已寄紙本並記錄寄出日期
+    const sentResp = await worker.fetch(
+      new Request('https://worker.test/api/invitations/mark-letter-sent', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ taxIds: ['50000001'], sentDate: '2026-12-17' }),
+      }),
+      env
+    );
+    expect(sentResp.status).toBe(200);
+
+    const detailAfterSent = (await (
+      await worker.fetch(
+        new Request('https://worker.test/api/leads/50000001', { headers: authHeaders() }),
+        env
+      )
+    ).json()) as {
+      company: { sameAddressCount: number; isLikelyBusinessCenter: boolean };
+      lead: { status: string; letterSentDate: string; isLetterBounced: boolean };
+    };
+    expect(detailAfterSent.company.sameAddressCount).toBe(5);
+    expect(detailAfterSent.company.isLikelyBusinessCenter).toBe(true);
+    expect(detailAfterSent.lead.status).toBe('已寄紙本');
+    expect(detailAfterSent.lead.letterSentDate).toBe('2026-12-17');
+    expect(detailAfterSent.lead.isLetterBounced).toBe(false);
+
+    // 登記退件 -> 自動標示 isLetterBounced=true 並移至「待查證」
+    const bounceResp = await worker.fetch(
+      new Request('https://worker.test/api/invitations/mark-letter-bounced', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          taxIds: ['50000001'],
+          reason: '遷移不明',
+          bouncedDate: '2026-12-17',
+        }),
+      }),
+      env
+    );
+    expect(bounceResp.status).toBe(200);
+
+    const detailAfterBounce = (await (
+      await worker.fetch(
+        new Request('https://worker.test/api/leads/50000001', { headers: authHeaders() }),
+        env
+      )
+    ).json()) as {
+      lead: { status: string; isLetterBounced: boolean; notes: string };
+    };
+    expect(detailAfterBounce.lead.status).toBe('待查證');
+    expect(detailAfterBounce.lead.isLetterBounced).toBe(true);
+    expect(detailAfterBounce.lead.notes).toContain('[紙本退件 2026-12-17]');
+  });
 });

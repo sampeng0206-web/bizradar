@@ -238,6 +238,7 @@ export function fetchCompanies(params: {
   companyType?: string;
   setupMonth?: string;
   status?: string;
+  businessCenter?: 'all' | 'only' | 'exclude';
   keyword?: string;
   minScore?: number;
   onlyFollowed?: boolean;
@@ -262,6 +263,9 @@ export function fetchCompanies(params: {
     sp.set('setupMonth', params.setupMonth);
   }
   if (params.status && params.status !== 'all') sp.set('status', params.status);
+  if (params.businessCenter && params.businessCenter !== 'all') {
+    sp.set('businessCenter', params.businessCenter);
+  }
   if (params.keyword?.trim()) sp.set('keyword', params.keyword.trim());
   if (params.minScore && params.minScore > 0) {
     sp.set('minScore', String(params.minScore));
@@ -415,11 +419,23 @@ export function createInvitationTokens(
 }
 
 export function markLettersSent(
-  taxIds: string[]
-): Promise<{ ok: boolean; count: number }> {
+  taxIds: string[],
+  sentDate?: string
+): Promise<{ ok: boolean; count: number; sentDate?: string }> {
   return apiRequest('/api/invitations/mark-letter-sent', {
     method: 'POST',
-    body: { taxIds },
+    body: { taxIds, sentDate },
+  });
+}
+
+export function markLettersBounced(
+  taxIds: string[],
+  reason?: string,
+  bouncedDate?: string
+): Promise<{ ok: boolean; count: number; bouncedDate?: string }> {
+  return apiRequest('/api/invitations/mark-letter-bounced', {
+    method: 'POST',
+    body: { taxIds, reason, bouncedDate },
   });
 }
 

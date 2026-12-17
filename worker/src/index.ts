@@ -9,8 +9,10 @@ import {
 import { getGovSyncState, runGovSyncTick } from './govSync';
 import {
   ACTIVITY_TYPES,
+  BUSINESS_CENTER_THRESHOLD,
   calculateNextBusinessDay1800,
   escapeHtml,
+  extractEmailFromText,
   generateTaxIdSignature,
   getTaiwanTodayDateString,
   getTaiwanTodayStartIso,
@@ -454,27 +456,30 @@ async function handlePublicInquirySubmit(params: {
     return { ok: true, status: 200, dueAt };
   }
 
-  // 非拒收：確保 leads 存在並更新狀態（不覆蓋已成交／拒收，且僅在 consentFollowup=true 才允許持續行銷）
+  // 非拒收：確保 leads 存在並更新狀態（不覆蓋已成交／拒收，且僅在 consentFollowup=true 才允許持續行銷；Email 僅由問卷帶入）
+  const surveyEmail = extractEmailFromText(contactInfo);
   const lead = await env.DB.prepare(
-    'SELECT tax_id, status, marketing_consent FROM leads WHERE tax_id = ? LIMIT 1'
+    'SELECT tax_id, status, marketing_consent, email FROM leads WHERE tax_id = ? LIMIT 1'
   )
     .bind(taxId)
-    .first<{ tax_id: string; status: string; marketing_consent: number }>();
+    .first<{ tax_id: string; status: string; marketing_consent: number; email: string }>();
 
   const nextMarketingConsent =
     consentFollowup ? 1 : Number(lead?.marketing_consent || 0);
+  const nextEmail = surveyEmail || lead?.email || '';
 
   if (!lead) {
     await env.DB.prepare(
       `INSERT INTO leads
        (tax_id, status, recommended_services, recommended_reasons, pending_decisions,
-        next_step, owner_name, notes, marketing_consent, created_at, updated_at)
-       VALUES (?, '洽談中', '[]', '[]', '[]', ?, '', ?, ?, ?, ?)`
+        next_step, owner_name, notes, email, marketing_consent, created_at, updated_at)
+       VALUES (?, '洽談中', '[]', '[]', '[]', ?, '', ?, ?, ?, ?, ?)`
     )
       .bind(
         taxId,
         '客戶已填寫問卷，請儘速認領並回覆',
         `[問卷回覆] 需求：${requestedServices.join('、') || '未填'}｜時程：${timeline || '未填'}｜回覆方式：${replyMethod || '未填'}`,
+        nextEmail,
         consentFollowup ? 1 : 0,
         nowIso,
         nowIso
@@ -483,12 +488,13 @@ async function handlePublicInquirySubmit(params: {
   } else if (lead.status !== '拒收' && lead.status !== '已成交') {
     await env.DB.prepare(
       `UPDATE leads
-       SET status = CASE WHEN status IN ('新名單', '待查證', '已聯絡') THEN '洽談中' ELSE status END,
+       SET status = CASE WHEN status IN ('新名單', '待查證', '已寄紙本', '已聯絡') THEN '洽談中' ELSE status END,
+           email = ?,
            marketing_consent = ?,
            updated_at = ?
        WHERE tax_id = ?`
     )
-      .bind(nextMarketingConsent, nowIso, taxId)
+      .bind(nextEmail, nextMarketingConsent, nowIso, taxId)
       .run();
   }
 
@@ -1354,12 +1360,13 @@ export default {
         );
       }
 
-      // 2d. GET /api/companies -> 名單篩選（預設最新三個月、分數高到低、排除拒收與既有客戶）
+      // 2d. GET /api/companies -> 名單篩選（預設最新三個月、分數高到低、排除拒收與既有客戶；自動計算同址家數）
       if (path === '/api/companies' && method === 'GET') {
         const city = (url.searchParams.get('city') || '').trim();
         const companyType = (url.searchParams.get('companyType') || '').trim();
         const setupMonth = (url.searchParams.get('setupMonth') || 'recent3').trim();
         const statusFilter = (url.searchParams.get('status') || '').trim();
+        const businessCenter = (url.searchParams.get('businessCenter') || 'all').trim();
         const keyword = (url.searchParams.get('keyword') || '').trim();
         const minScore = Number(url.searchParams.get('minScore') || '0');
         const onlyFollowed = url.searchParams.get('onlyFollowed') === '1';
@@ -1413,10 +1420,19 @@ export default {
         if (statusFilter && statusFilter !== 'all') {
           if (statusFilter === '未加入') {
             whereClauses.push('l.tax_id IS NULL');
+          } else if (statusFilter === '退件') {
+            whereClauses.push(
+              "act_mail.last_bounce_at IS NOT NULL AND (act_mail.last_letter_at IS NULL OR act_mail.last_bounce_at >= act_mail.last_letter_at)"
+            );
           } else {
             whereClauses.push('l.status = ?');
             binds.push(statusFilter);
           }
+        }
+        if (businessCenter === 'only') {
+          whereClauses.push(`COALESCE(ac.addr_cnt, 1) >= ${BUSINESS_CENTER_THRESHOLD}`);
+        } else if (businessCenter === 'exclude') {
+          whereClauses.push(`COALESCE(ac.addr_cnt, 1) < ${BUSINESS_CENTER_THRESHOLD}`);
         }
         if (keyword) {
           whereClauses.push('(c.name LIKE ? OR c.tax_id LIKE ? OR c.address LIKE ?)');
@@ -1430,23 +1446,45 @@ export default {
             ? 'c.setup_date DESC, c.score DESC'
             : 'c.score DESC, c.setup_date DESC';
 
+        const cteSql = `
+          WITH addr_counts AS (
+            SELECT address, COUNT(*) AS addr_cnt
+            FROM companies
+            WHERE address != ''
+            GROUP BY address
+          ),
+          act_mail AS (
+            SELECT tax_id,
+                   MAX(CASE WHEN type = '寄紙本' THEN activity_date END) AS last_letter_at,
+                   MAX(CASE WHEN type = '退件' THEN activity_date END) AS last_bounce_at
+            FROM activities
+            WHERE type IN ('寄紙本', '退件')
+            GROUP BY tax_id
+          )
+        `;
+
         const baseFrom = `
           FROM companies c
           LEFT JOIN suppressions s ON s.key = c.tax_id
           LEFT JOIN customers cust ON cust.tax_id = c.tax_id
           LEFT JOIN leads l ON l.tax_id = c.tax_id
+          LEFT JOIN addr_counts ac ON ac.address = c.address
+          LEFT JOIN act_mail ON act_mail.tax_id = c.tax_id
           WHERE ${whereSql}
         `;
 
         const [countRow, listRes] = await Promise.all([
-          env.DB.prepare(`SELECT COUNT(*) AS total ${baseFrom}`)
+          env.DB.prepare(`${cteSql} SELECT COUNT(*) AS total ${baseFrom}`)
             .bind(...binds)
             .first<{ total: number }>(),
           env.DB.prepare(
-            `SELECT c.tax_id, c.name, c.company_type, c.city, c.address,
+            `${cteSql}
+             SELECT c.tax_id, c.name, c.company_type, c.city, c.address,
                     c.representative, c.capital, c.setup_date, c.setup_month, c.score,
+                    COALESCE(ac.addr_cnt, 1) AS same_address_count,
                     l.status AS lead_status, l.owner_name, l.next_step, l.next_step_date,
-                    l.email, l.phone, l.recommended_services
+                    l.email, l.phone, l.website, l.recommended_services,
+                    act_mail.last_letter_at, act_mail.last_bounce_at
              ${baseFrom}
              ORDER BY ${orderBySql}
              LIMIT ? OFFSET ?`
@@ -1463,36 +1501,52 @@ export default {
               setup_date: string;
               setup_month: string;
               score: number;
+              same_address_count: number;
               lead_status: string | null;
               owner_name: string | null;
               next_step: string | null;
               next_step_date: string | null;
               email: string | null;
               phone: string | null;
+              website: string | null;
               recommended_services: string | null;
+              last_letter_at: string | null;
+              last_bounce_at: string | null;
             }>(),
         ]);
 
-        const items = (listRes.results || []).map((r) => ({
-          taxId: r.tax_id,
-          name: r.name,
-          companyType: r.company_type as '公司' | '行號',
-          city: r.city,
-          address: r.address,
-          representative: r.representative,
-          capital: Number(r.capital || 0),
-          setupDate: r.setup_date,
-          setupMonth: r.setup_month,
-          score: Number(r.score || 0),
-          inLeads: r.lead_status !== null,
-          leadStatus: r.lead_status,
-          ownerName: r.owner_name || '',
-          nextStep: r.next_step || '',
-          nextStepDate: r.next_step_date || '',
-          email: r.email || '',
-          phone: r.phone || '',
-          recommendedServices: safeJsonParse<string[]>(r.recommended_services, []),
-        }));
+        const items = (listRes.results || []).map((r) => {
+          const sameAddressCount = Number(r.same_address_count || 1);
+          const isLetterBounced = Boolean(
+            r.last_bounce_at &&
+              (!r.last_letter_at || r.last_bounce_at >= r.last_letter_at)
+          );
+          return {
+            taxId: r.tax_id,
+            name: r.name,
+            companyType: r.company_type as '公司' | '行號',
+            city: r.city,
+            address: r.address,
+            representative: r.representative,
+            capital: Number(r.capital || 0),
+            setupDate: r.setup_date,
+            setupMonth: r.setup_month,
+            score: Number(r.score || 0),
+            sameAddressCount,
+            isLikelyBusinessCenter: sameAddressCount >= BUSINESS_CENTER_THRESHOLD,
+            inLeads: r.lead_status !== null,
+            leadStatus: r.lead_status,
+            ownerName: r.owner_name || '',
+            nextStep: r.next_step || '',
+            nextStepDate: r.next_step_date || '',
+            email: r.email || '',
+            phone: r.phone || '',
+            website: r.website || '',
+            letterSentDate: r.last_letter_at ? r.last_letter_at.slice(0, 10) : '',
+            isLetterBounced,
+            recommendedServices: safeJsonParse<string[]>(r.recommended_services, []),
+          };
+        });
 
         return jsonResponse(
           {
@@ -1640,16 +1694,34 @@ export default {
         }
 
         const res = await env.DB.prepare(
-          `SELECT l.tax_id, l.status, l.recommended_services, l.recommended_reasons,
+          `WITH addr_counts AS (
+             SELECT address, COUNT(*) AS addr_cnt
+             FROM companies
+             WHERE address != ''
+             GROUP BY address
+           ),
+           act_mail AS (
+             SELECT tax_id,
+                    MAX(CASE WHEN type = '寄紙本' THEN activity_date END) AS last_letter_at,
+                    MAX(CASE WHEN type = '退件' THEN activity_date END) AS last_bounce_at
+             FROM activities
+             WHERE type IN ('寄紙本', '退件')
+             GROUP BY tax_id
+           )
+           SELECT l.tax_id, l.status, l.recommended_services, l.recommended_reasons,
                   l.pending_decisions, l.next_step, l.next_step_date, l.owner_name,
                   l.notes, l.email, l.phone, l.website, l.contact_count, l.last_contact_at,
                   l.marketing_consent, l.updated_at,
                   c.name, c.company_type, c.city, c.address, c.representative,
-                  c.capital, c.setup_date, c.score
+                  c.capital, c.setup_date, c.score,
+                  COALESCE(ac.addr_cnt, 1) AS same_address_count,
+                  act_mail.last_letter_at, act_mail.last_bounce_at
            FROM leads l
            LEFT JOIN companies c ON c.tax_id = l.tax_id
            LEFT JOIN suppressions s ON s.key = l.tax_id
            LEFT JOIN customers cust ON cust.tax_id = l.tax_id
+           LEFT JOIN addr_counts ac ON ac.address = c.address
+           LEFT JOIN act_mail ON act_mail.tax_id = l.tax_id
            WHERE ${whereClauses.join(' AND ')}
            ORDER BY c.score DESC, l.updated_at DESC
            LIMIT 500`
@@ -1680,40 +1752,54 @@ export default {
             capital: number | null;
             setup_date: string | null;
             score: number | null;
+            same_address_count: number | null;
+            last_letter_at: string | null;
+            last_bounce_at: string | null;
           }>();
 
         const todayStr = getTaiwanTodayDateString();
-        const items = (res.results || []).map((r) => ({
-          taxId: r.tax_id,
-          name: r.name || r.tax_id,
-          companyType: r.company_type || '公司',
-          city: r.city || '',
-          address: r.address || '',
-          representative: r.representative || '',
-          capital: Number(r.capital || 0),
-          setupDate: r.setup_date || '',
-          score: Number(r.score || 0),
-          status: r.status,
-          recommendedServices: safeJsonParse<string[]>(r.recommended_services, []),
-          recommendedReasons: safeJsonParse<string[]>(r.recommended_reasons, []),
-          pendingDecisions: safeJsonParse<string[]>(r.pending_decisions, []),
-          nextStep: r.next_step,
-          nextStepDate: r.next_step_date || '',
-          ownerName: r.owner_name,
-          notes: r.notes,
-          email: r.email,
-          phone: r.phone,
-          website: r.website,
-          contactCount: Number(r.contact_count || 0),
-          lastContactAt: r.last_contact_at || '',
-          marketingConsent: Boolean(r.marketing_consent),
-          updatedAt: r.updated_at,
-          isOverdue: Boolean(
-            r.next_step_date &&
-              r.next_step_date < todayStr &&
-              !['已成交', '暫無需求', '拒收'].includes(r.status)
-          ),
-        }));
+        const items = (res.results || []).map((r) => {
+          const sameAddressCount = Number(r.same_address_count || 1);
+          const isLetterBounced = Boolean(
+            r.last_bounce_at &&
+              (!r.last_letter_at || r.last_bounce_at >= r.last_letter_at)
+          );
+          return {
+            taxId: r.tax_id,
+            name: r.name || r.tax_id,
+            companyType: r.company_type || '公司',
+            city: r.city || '',
+            address: r.address || '',
+            representative: r.representative || '',
+            capital: Number(r.capital || 0),
+            setupDate: r.setup_date || '',
+            score: Number(r.score || 0),
+            sameAddressCount,
+            isLikelyBusinessCenter: sameAddressCount >= BUSINESS_CENTER_THRESHOLD,
+            status: r.status,
+            recommendedServices: safeJsonParse<string[]>(r.recommended_services, []),
+            recommendedReasons: safeJsonParse<string[]>(r.recommended_reasons, []),
+            pendingDecisions: safeJsonParse<string[]>(r.pending_decisions, []),
+            nextStep: r.next_step,
+            nextStepDate: r.next_step_date || '',
+            ownerName: r.owner_name,
+            notes: r.notes,
+            email: r.email,
+            phone: r.phone,
+            website: r.website,
+            contactCount: Number(r.contact_count || 0),
+            lastContactAt: r.last_contact_at || '',
+            letterSentDate: r.last_letter_at ? r.last_letter_at.slice(0, 10) : '',
+            isLetterBounced,
+            marketingConsent: Boolean(r.marketing_consent),
+            updatedAt: r.updated_at,
+            isOverdue: Boolean(
+              r.next_step_date &&
+                r.next_step_date < todayStr &&
+                !['已成交', '暫無需求', '拒收'].includes(r.status)
+            ),
+          };
+        });
 
         return jsonResponse({ ok: true, items }, 200, cors.headers);
       }
@@ -1789,6 +1875,35 @@ export default {
           );
         }
 
+        let sameAddressCount = 1;
+        if (company?.address?.trim()) {
+          const sameRow = await env.DB.prepare(
+            'SELECT COUNT(*) AS cnt FROM companies WHERE address = ?'
+          )
+            .bind(company.address.trim())
+            .first<{ cnt: number }>();
+          sameAddressCount = Math.max(1, Number(sameRow?.cnt || 1));
+        }
+
+        const activitiesList = (activitiesRes.results || []).map(
+          (a: Record<string, unknown>) => ({
+            id: a.id,
+            taxId: a.tax_id,
+            activityDate: String(a.activity_date || ''),
+            type: String(a.type || ''),
+            content: String(a.content || ''),
+            ownerName: String(a.owner_name || ''),
+            createdAt: String(a.created_at || ''),
+          })
+        );
+        const latestLetterAct = activitiesList.find((a) => a.type === '寄紙本');
+        const latestBounceAct = activitiesList.find((a) => a.type === '退件');
+        const isLetterBounced = Boolean(
+          latestBounceAct &&
+            (!latestLetterAct ||
+              latestBounceAct.activityDate >= latestLetterAct.activityDate)
+        );
+
         return jsonResponse(
           {
             ok: true,
@@ -1804,6 +1919,9 @@ export default {
                   setupDate: company.setup_date,
                   setupMonth: company.setup_month,
                   score: Number(company.score || 0),
+                  sameAddressCount,
+                  isLikelyBusinessCenter:
+                    sameAddressCount >= BUSINESS_CENTER_THRESHOLD,
                 }
               : null,
             lead: lead
@@ -1838,20 +1956,16 @@ export default {
                   demandFound: Boolean(lead.demand_found),
                   contactCount: Number(lead.contact_count || 0),
                   lastContactAt: lead.last_contact_at || '',
+                  letterSentDate: latestLetterAct
+                    ? latestLetterAct.activityDate.slice(0, 10)
+                    : '',
+                  isLetterBounced,
                   marketingConsent: Boolean(lead.marketing_consent),
                   createdAt: lead.created_at,
                   updatedAt: lead.updated_at,
                 }
               : null,
-            activities: (activitiesRes.results || []).map((a: Record<string, unknown>) => ({
-              id: a.id,
-              taxId: a.tax_id,
-              activityDate: a.activity_date,
-              type: a.type,
-              content: a.content,
-              ownerName: a.owner_name,
-              createdAt: a.created_at,
-            })),
+            activities: activitiesList,
             inquiries: (inquiriesRes.results || []).map((i: Record<string, unknown>) => ({
               id: i.id,
               taxId: i.tax_id,
@@ -2446,10 +2560,11 @@ export default {
         );
       }
 
-      // 2n. POST /api/invitations/mark-letter-sent -> 紙本邀請函標記已寄出
+      // 2n. POST /api/invitations/mark-letter-sent -> 紙本邀請函一鍵標記「已寄紙本」並記錄寄出日期
       if (path === '/api/invitations/mark-letter-sent' && method === 'POST') {
         const body = (await request.json().catch(() => ({}))) as {
           taxIds?: string[];
+          sentDate?: string;
         };
         const taxIds = Array.isArray(body.taxIds)
           ? Array.from(new Set(body.taxIds.map((t) => String(t || '').trim()).filter(Boolean)))
@@ -2459,30 +2574,117 @@ export default {
         }
 
         const nowIso = new Date().toISOString();
+        const sentDate =
+          body.sentDate && /^\d{4}-\d{2}-\d{2}$/.test(body.sentDate.trim())
+            ? body.sentDate.trim()
+            : getTaiwanTodayDateString();
+        const activityDateIso =
+          sentDate === getTaiwanTodayDateString()
+            ? nowIso
+            : `${sentDate}T09:00:00.000Z`;
+
         const stmts: D1PreparedStatement[] = [];
         for (const taxId of taxIds.slice(0, 100)) {
           stmts.push(
             env.DB.prepare(
-              `UPDATE leads
-               SET status = CASE WHEN status IN ('新名單', '待查證') THEN '已聯絡' ELSE status END,
-                   contact_count = contact_count + 1,
-                   last_contact_at = ?,
-                   updated_at = ?
-               WHERE tax_id = ? AND status != '拒收'`
-            ).bind(nowIso, nowIso, taxId),
+              `INSERT INTO leads
+               (tax_id, status, owner_name, contact_count, last_contact_at, created_at, updated_at)
+               VALUES (?, '已寄紙本', ?, 1, ?, ?, ?)
+               ON CONFLICT(tax_id) DO UPDATE SET
+                 status = CASE WHEN status IN ('已成交', '拒收') THEN status ELSE '已寄紙本' END,
+                 contact_count = contact_count + 1,
+                 last_contact_at = excluded.last_contact_at,
+                 updated_at = excluded.updated_at`
+            ).bind(taxId, actorName || '', activityDateIso, nowIso, nowIso),
             env.DB.prepare(
               `INSERT INTO activities (tax_id, activity_date, type, content, owner_name, created_at)
-               VALUES (?, ?, '寄紙本', '已寄出紙本邀請函（含問卷與拒收 QR 碼）', ?, ?)`
-            ).bind(taxId, nowIso, actorName || '業務', nowIso)
+               VALUES (?, ?, '寄紙本', ?, ?, ?)`
+            ).bind(
+              taxId,
+              activityDateIso,
+              `已寄出紙本邀請函（寄出日期：${sentDate}，含問卷與拒收 QR 碼）`,
+              actorName || '業務',
+              nowIso
+            )
           );
         }
 
         for (let i = 0; i < stmts.length; i += 40) {
           await env.DB.batch(stmts.slice(i, i + 40));
         }
-        await recordD1Writes(env.DB, stmts.length);
+        await recordD1Writes(env.DB, stmts.length * 2);
 
-        return jsonResponse({ ok: true, count: taxIds.length }, 200, cors.headers);
+        return jsonResponse(
+          { ok: true, count: taxIds.length, sentDate },
+          200,
+          cors.headers
+        );
+      }
+
+      // 2n-2. POST /api/invitations/mark-letter-bounced -> 登記紙本退件（自動標示退件並移至「待查證」）
+      if (path === '/api/invitations/mark-letter-bounced' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as {
+          taxIds?: string[];
+          reason?: string;
+          bouncedDate?: string;
+        };
+        const taxIds = Array.isArray(body.taxIds)
+          ? Array.from(new Set(body.taxIds.map((t) => String(t || '').trim()).filter(Boolean)))
+          : [];
+        if (taxIds.length === 0) {
+          return jsonResponse({ ok: false, error: '未提供統編' }, 400, cors.headers);
+        }
+
+        const nowIso = new Date().toISOString();
+        const bouncedDate =
+          body.bouncedDate && /^\d{4}-\d{2}-\d{2}$/.test(body.bouncedDate.trim())
+            ? body.bouncedDate.trim()
+            : getTaiwanTodayDateString();
+        const reason = String(body.reason || '').trim();
+        const actContent = `紙本邀請函退件（退件日期：${bouncedDate}${
+          reason ? `｜原因：${reason}` : ''
+        }），已自動標示退件並移至「待查證」`;
+
+        const stmts: D1PreparedStatement[] = [];
+        for (const taxId of taxIds.slice(0, 100)) {
+          stmts.push(
+            env.DB.prepare(
+              `INSERT INTO leads
+               (tax_id, status, next_step, owner_name, notes, created_at, updated_at)
+               VALUES (?, '待查證', '紙本退件：查證新地址或公司電話', ?, ?, ?, ?)
+               ON CONFLICT(tax_id) DO UPDATE SET
+                 status = CASE WHEN status IN ('已成交', '拒收') THEN status ELSE '待查證' END,
+                 next_step = '紙本退件：查證新地址或公司電話',
+                 notes = CASE
+                   WHEN notes = '' THEN excluded.notes
+                   WHEN instr(notes, excluded.notes) > 0 THEN notes
+                   ELSE excluded.notes || char(10) || notes
+                 END,
+                 updated_at = excluded.updated_at`
+            ).bind(
+              taxId,
+              actorName || '',
+              `[紙本退件 ${bouncedDate}]${reason ? ` ${reason}` : ''}`,
+              nowIso,
+              nowIso
+            ),
+            env.DB.prepare(
+              `INSERT INTO activities (tax_id, activity_date, type, content, owner_name, created_at)
+               VALUES (?, ?, '退件', ?, ?, ?)`
+            ).bind(taxId, nowIso, actContent, actorName || '業務', nowIso)
+          );
+        }
+
+        for (let i = 0; i < stmts.length; i += 40) {
+          await env.DB.batch(stmts.slice(i, i + 40));
+        }
+        await recordD1Writes(env.DB, stmts.length * 2);
+
+        return jsonResponse(
+          { ok: true, count: taxIds.length, bouncedDate },
+          200,
+          cors.headers
+        );
       }
 
       // 2o. POST /api/import/companies -> 分批匯入公司/行號名單（嚴守 D1 免費額度、自動續傳、絕不覆蓋 leads）

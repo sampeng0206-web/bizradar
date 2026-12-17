@@ -24,11 +24,12 @@ export const CompaniesPage: React.FC = () => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  // 篩選條件（預設只顯示最新三個月、依分數由高到低）
+  // 篩選條件（預設只顯示最新三個月、依分數由高到低、不自動排除商務中心）
   const [city, setCity] = useState('all');
   const [companyType, setCompanyType] = useState('all');
   const [setupMonth, setSetupMonth] = useState('recent3');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [businessCenter, setBusinessCenter] = useState<'all' | 'only' | 'exclude'>('all');
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<'score_desc' | 'date_desc'>('score_desc');
   const [page, setPage] = useState(1);
@@ -49,6 +50,7 @@ export const CompaniesPage: React.FC = () => {
         companyType,
         setupMonth,
         status: statusFilter,
+        businessCenter,
         keyword,
         sort,
         page: targetPage,
@@ -68,7 +70,7 @@ export const CompaniesPage: React.FC = () => {
   useEffect(() => {
     setPage(1);
     loadList(1);
-  }, [city, companyType, setupMonth, statusFilter, sort]);
+  }, [city, companyType, setupMonth, statusFilter, businessCenter, sort]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,11 +265,26 @@ export const CompaniesPage: React.FC = () => {
             >
               <option value="all">全部（排除拒收）</option>
               <option value="未加入">尚未加入跟進</option>
+              <option value="退件">⚠️ 紙本退件</option>
               {LEAD_STATUSES_V1.filter((s) => s !== '拒收').map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
               ))}
+            </select>
+          </label>
+
+          <label>
+            商務中心（同址 ≥ 5 家）
+            <select
+              value={businessCenter}
+              onChange={(e) =>
+                setBusinessCenter(e.target.value as 'all' | 'only' | 'exclude')
+              }
+            >
+              <option value="all">全部（不自動排除）</option>
+              <option value="only">僅看可能為商務中心</option>
+              <option value="exclude">排除可能為商務中心</option>
             </select>
           </label>
 
@@ -363,10 +380,24 @@ export const CompaniesPage: React.FC = () => {
                       </td>
                       <td>
                         <div className="lead-name-cell">
-                          <strong>{item.name}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong>{item.name}</strong>
+                            {item.isLikelyBusinessCenter && (
+                              <span
+                                className="badge badge-bizcenter"
+                                title={`此地址共登記 ${item.sameAddressCount} 家企業`}
+                              >
+                                🏢 可能為商務中心（{item.sameAddressCount}家）
+                              </span>
+                            )}
+                            {item.isLetterBounced && (
+                              <span className="badge badge-overdue">⚠️ 退件</span>
+                            )}
+                          </div>
                           <span className="muted-code">
                             {item.taxId} · {item.representative || '負責人未載明'}
                             {item.ownerName ? ` · 👤${item.ownerName}` : ''}
+                            {item.letterSentDate ? ` · 📮${item.letterSentDate}` : ''}
                           </span>
                         </div>
                       </td>
@@ -469,13 +500,26 @@ export const CompaniesPage: React.FC = () => {
                   {previewItem.leadStatus && (
                     <span className="badge badge-status">{previewItem.leadStatus}</span>
                   )}
+                  {previewItem.isLikelyBusinessCenter && (
+                    <span className="badge badge-bizcenter">
+                      🏢 可能為商務中心（同址 {previewItem.sameAddressCount} 家）
+                    </span>
+                  )}
+                  {previewItem.isLetterBounced && (
+                    <span className="badge badge-overdue">⚠️ 紙本退件</span>
+                  )}
                 </div>
                 <h2 className="drawer-title">{previewItem.name}</h2>
                 <p className="drawer-subtitle">
                   統編：{previewItem.taxId} ｜ 負責人：{previewItem.representative || '未載明'} ｜ 資本額：
                   {(previewItem.capital / 10000).toLocaleString()} 萬 ｜ 設立日：{previewItem.setupDate}
                 </p>
-                <p className="drawer-subtitle">地址：{previewItem.address}</p>
+                <p className="drawer-subtitle">
+                  地址：{previewItem.address}
+                  {(previewItem.sameAddressCount || 1) > 1
+                    ? `（同址共 ${previewItem.sameAddressCount} 家）`
+                    : ''}
+                </p>
               </div>
               <button
                 type="button"

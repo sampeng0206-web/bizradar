@@ -141,6 +141,8 @@ export interface ScoringWeights {
   demandSignalMax: number;
 }
 
+export type LabelFormat = '3x7' | '2x7';
+
 export interface AppSettings {
   workerUrl: string;
   appToken: string;
@@ -151,6 +153,7 @@ export interface AppSettings {
   emailSubjectTemplate: string;
   emailBodyTemplate: string;
   letterBodyTemplate: string;
+  labelFormat?: LabelFormat;
   services: ServiceDefinition[];
   weights: ScoringWeights;
   lastSyncAt: string;

@@ -3,6 +3,7 @@ const encoder = new TextEncoder();
 export const LEAD_STATUSES = [
   '新名單',
   '待查證',
+  '已寄紙本',
   '已聯絡',
   '洽談中',
   '已成交',
@@ -12,11 +13,25 @@ export const LEAD_STATUSES = [
 
 export type LeadStatusV1 = (typeof LEAD_STATUSES)[number];
 
-export const ACTIVITY_TYPES = ['寄信', '寄紙本', '電話', '回覆', '會議'] as const;
+export const ACTIVITY_TYPES = [
+  '寄信',
+  '寄紙本',
+  '電話',
+  '回覆',
+  '會議',
+  '退件',
+] as const;
 export type ActivityTypeV1 = (typeof ACTIVITY_TYPES)[number];
 
+export const BUSINESS_CENTER_THRESHOLD = 5;
+
+export function extractEmailFromText(text: string): string {
+  const m = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.exec(String(text || ''));
+  return m ? m[0].trim().toLowerCase() : '';
+}
+
 /**
- * 舊版 14 種狀態 -> 新版 7 種狀態自動對應；無法對應者一律「待查證」
+ * 舊版 14 種狀態 -> 新版狀態自動對應；無法對應者一律「待查證」
  */
 export const LEGACY_STATUS_MAP: Record<string, LeadStatusV1> = {
   新線索: '新名單',
@@ -24,7 +39,7 @@ export const LEGACY_STATUS_MAP: Record<string, LeadStatusV1> = {
   待核准: '待查證',
   退件: '待查證',
   已寄Email: '已聯絡',
-  已寄紙本: '已聯絡',
+  已寄紙本: '已寄紙本',
   未回覆: '已聯絡',
   有興趣: '洽談中',
   洽談中: '洽談中',
