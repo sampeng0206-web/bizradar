@@ -436,10 +436,10 @@ export const ApprovalQueuePage: React.FC = () => {
             >
               {/* 三折線邊緣小記號（99mm 與 198mm） */}
               <div className="fold-mark fold-mark-1" aria-hidden="true">
-                {isScreenPreview ? <span>── 折線 1（99mm）──</span> : null}
+                {isScreenPreview ? <span>折線 1</span> : null}
               </div>
               <div className="fold-mark fold-mark-2" aria-hidden="true">
-                {isScreenPreview ? <span>── 折線 2（198mm）──</span> : null}
+                {isScreenPreview ? <span>折線 2</span> : null}
               </div>
 
               {/* 頂部折面（0~99mm）：寄件人 + 開窗透明窗收件區 */}
@@ -462,7 +462,6 @@ export const ApprovalQueuePage: React.FC = () => {
                   )}
                   <div className="window-zip-row">
                     <PostalZipDisplay zip={zip} large />
-                    {zip && <span className="window-zip-text">{zip}</span>}
                   </div>
                   <div className="window-addr-line">{cleanAddr}</div>
                   <div className="window-company-line">{lead.name}</div>
@@ -683,7 +682,6 @@ export const ApprovalQueuePage: React.FC = () => {
               <div key={lead.taxId} className="print-label-cell">
                 <div className="print-label-zip-row">
                   <PostalZipDisplay zip={zip} />
-                  {zip && <span className="print-label-zip-num">{zip}</span>}
                 </div>
                 <div className="print-label-addr">{cleanAddr}</div>
                 <div className="print-label-company">{lead.name}</div>

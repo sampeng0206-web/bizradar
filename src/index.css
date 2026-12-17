@@ -724,7 +724,7 @@ label {
   overflow-x: auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
 }
 
@@ -734,6 +734,8 @@ label {
   color: #000000;
   box-shadow: 0 4px 18px rgba(15, 23, 42, 0.18);
   border: 1px solid #cbd5e1;
+  margin: 0 auto;
+  flex-shrink: 0;
 }
 
 .print-a4-page {
@@ -868,11 +870,11 @@ label {
 }
 
 .fold-mark span {
-  font-size: 10px;
+  font-size: 9px;
   color: #64748b;
   background: #ffffff;
-  padding: 0 6px;
-  margin-right: 10mm;
+  padding: 0 4px;
+  margin-right: 2mm;
   transform: translateY(-50%);
 }
 
