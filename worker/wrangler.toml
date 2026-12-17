@@ -16,7 +16,11 @@ COMPANY_ADDRESS = "221新北市汐止區新台五路一段99號19樓之10"
 COMPANY_PHONE = "02-2697-1176"
 COMPANY_WEBSITE = "https://workmateiia.com"
 DAILY_LIMIT = "20"
-D1_DAILY_WRITE_LIMIT = "80000"
+D1_DAILY_WRITE_LIMIT = "78000"
 PWA_BASE_URL = "https://sampeng0206-web.github.io/bizradar"
 ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://sampeng0206-web.github.io"
 GCIS_URL = "https://data.gcis.nat.gov.tw/od/data/api/236EE382-4942-41A9-BD03-CA0709025E7C?$format=json&$filter=Business_Accounting_NO%20eq%20{taxId}&$skip=0&$top=50"
+
+# 每日台灣時間 08:00–09:58（UTC 00:00–01:58）每 2 分鐘觸發一次，自動續傳待匯入資料並於每月 14 日後同步政府最新月份
+[triggers]
+crons = ["*/2 0-1 * * *"]

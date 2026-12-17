@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import Papa from 'papaparse';
 import {
+  fetchGovSyncStatus,
   fetchImportCheckpoints,
   fetchQuota,
+  GovSyncStatusResponse,
   importCompaniesBatch,
+  triggerGovSyncLatest,
 } from '../lib/api';
 import {
   autoMapHeaders,
@@ -27,27 +30,22 @@ interface ParsedUploadRow {
 }
 
 const BATCH_SIZE = 180; // 180 筆 / 請求 -> 20 條多列 INSERT (<= 50 SQL 查詢限制)
-
-function isWithinRecentMonths(setupDate: string, months: number): boolean {
-  if (!setupDate || setupDate.length < 10) return false;
-  const now = new Date();
-  const cutoff = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, now.getUTCDate())
-  );
-  const cutoffStr = cutoff.toISOString().slice(0, 10);
-  return setupDate >= cutoffStr;
-}
+const COMPANIES_WRITES_PER_ROW = 7; // companies 表含主鍵與 5 個查詢索引，每筆實際計為 7 次 D1 rows_written
 
 export const ImportPage: React.FC = () => {
   const [quota, setQuota] = useState<D1QuotaStatus | null>(null);
   const [checkpoints, setCheckpoints] = useState<ImportCheckpointItem[]>([]);
+  const [syncState, setSyncState] = useState<GovSyncStatusResponse['syncState'] | null>(
+    null
+  );
+  const [syncingLatest, setSyncingLatest] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
   // 解析後待確認上傳的佇列（上傳前先顯示預估筆數與預估寫入量）
   const [stagedRows, setStagedRows] = useState<ParsedUploadRow[]>([]);
   const [stagedFileNames, setStagedFileNames] = useState<string[]>([]);
   const [stagedErrors, setStagedErrors] = useState<CsvErrorRow[]>([]);
-  const [onlyRecent3Months, setOnlyRecent3Months] = useState(true);
   const [parsing, setParsing] = useState(false);
 
   // 分批上傳進度與續傳狀態
@@ -63,12 +61,16 @@ export const ImportPage: React.FC = () => {
 
   const loadMeta = async () => {
     try {
-      const [qRes, cpRes] = await Promise.all([
+      const [qRes, cpRes, syncRes] = await Promise.all([
         fetchQuota(),
         fetchImportCheckpoints(),
+        fetchGovSyncStatus().catch(() => null),
       ]);
       setQuota(qRes.d1);
       setCheckpoints(cpRes.checkpoints);
+      if (syncRes?.ok) {
+        setSyncState(syncRes.syncState);
+      }
     } catch {
       // ignore initial meta error
     }
@@ -77,6 +79,34 @@ export const ImportPage: React.FC = () => {
   useEffect(() => {
     loadMeta();
   }, []);
+
+  const handleSyncLatestOneClick = async () => {
+    setSyncingLatest(true);
+    setSyncMessage('🔍 正在連線政府資料開放平臺（6047 公司＋6668 商業）檢查最新公布月份...');
+    try {
+      let loops = 0;
+      const MAX_LOOPS = 35;
+      while (loops < MAX_LOOPS) {
+        loops++;
+        const res = await triggerGovSyncLatest({
+          forceCheck: loops === 1,
+          maxRows: 252,
+        });
+        setQuota(res.quota);
+        setSyncState(res.state);
+        setSyncMessage(res.message);
+        if (!res.hasMoreWork || res.action === 'noop' || res.action === 'paused_quota' || res.action === 'error') {
+          break;
+        }
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSyncMessage(`⚠️ ${msg}`);
+    } finally {
+      setSyncingLatest(false);
+      await loadMeta();
+    }
+  };
 
   const handleFilesSelected = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList).filter((f) =>
@@ -156,44 +186,42 @@ export const ImportPage: React.FC = () => {
 
     // 檢查是否有同 jobId 的續傳點
     const existingCp = checkpoints.find(
-      (c) => c.job_id === jobKey && c.status !== 'completed'
+      (c) => c.job_id === jobKey && c.status !== 'completed' && c.status !== 'cancelled'
     );
     setResumeOffset(existingCp ? existingCp.processed_rows : 0);
     setParsing(false);
   };
 
-  const targetRows = onlyRecent3Months
-    ? stagedRows.filter((r) => isWithinRecentMonths(r.setupDate, 3))
-    : stagedRows;
-
-  const remainingToUpload = Math.max(0, targetRows.length - resumeOffset);
-  const estimatedWrites = remainingToUpload + Math.ceil(remainingToUpload / BATCH_SIZE);
+  const remainingToUpload = Math.max(0, stagedRows.length - resumeOffset);
+  const estimatedWrites =
+    remainingToUpload * COMPANIES_WRITES_PER_ROW +
+    Math.ceil(remainingToUpload / BATCH_SIZE) * 4;
   const exceedsTodayQuota =
     quota !== null && estimatedWrites > quota.remainingWrites;
 
   const handleStartBatchImport = async () => {
-    if (targetRows.length === 0) return;
+    if (stagedRows.length === 0) return;
     setUploading(true);
     const jobId =
       activeJobId ||
-      `import_${new Date().toISOString().slice(0, 10)}_${targetRows.length}`;
+      `import_${new Date().toISOString().slice(0, 10)}_${stagedRows.length}`;
     const fileLabel = stagedFileNames.slice(0, 3).join('、');
 
     let processed = resumeOffset;
     setUploadProgress({
       done: processed,
-      total: targetRows.length,
+      total: stagedRows.length,
       pausedQuota: false,
       message: '開始分批寫入共享 D1 資料庫...',
     });
 
-    while (processed < targetRows.length) {
-      const chunk = targetRows.slice(processed, processed + BATCH_SIZE);
+    while (processed < stagedRows.length) {
+      const chunk = stagedRows.slice(processed, processed + BATCH_SIZE);
       try {
         const res = await importCompaniesBatch({
           jobId,
           fileName: fileLabel,
-          totalRows: targetRows.length,
+          totalRows: stagedRows.length,
           processedSoFar: processed,
           rows: chunk,
         });
@@ -202,9 +230,9 @@ export const ImportPage: React.FC = () => {
         setQuota(res.quota);
         setUploadProgress({
           done: processed,
-          total: targetRows.length,
+          total: stagedRows.length,
           pausedQuota: false,
-          message: `已寫入 ${processed.toLocaleString()} / ${targetRows.length.toLocaleString()} 筆（今日剩餘寫入額度：${res.quota.remainingWrites.toLocaleString()}）`,
+          message: `已寫入 ${processed.toLocaleString()} / ${stagedRows.length.toLocaleString()} 筆（今日剩餘安全寫入額度：${res.quota.remainingWrites.toLocaleString()}）`,
         });
       } catch (err) {
         const code = (err as { code?: string })?.code;
@@ -212,14 +240,14 @@ export const ImportPage: React.FC = () => {
         if (code === 'D1_DAILY_QUOTA_EXCEEDED') {
           setUploadProgress({
             done: processed,
-            total: targetRows.length,
+            total: stagedRows.length,
             pausedQuota: true,
             message: `${msg}。已完成 ${processed.toLocaleString()} 筆並自動存檔，明天 08:00 後可從第 ${(processed + 1).toLocaleString()} 筆續傳，不會重複寫入！`,
           });
         } else {
           setUploadProgress({
             done: processed,
-            total: targetRows.length,
+            total: stagedRows.length,
             pausedQuota: false,
             message: `❌ 匯入中斷（已成功 ${processed.toLocaleString()} 筆）：${msg}`,
           });
@@ -228,12 +256,12 @@ export const ImportPage: React.FC = () => {
       }
     }
 
-    if (processed >= targetRows.length) {
+    if (processed >= stagedRows.length) {
       setUploadProgress({
-        done: targetRows.length,
-        total: targetRows.length,
+        done: stagedRows.length,
+        total: stagedRows.length,
         pausedQuota: false,
-        message: `✅ 全部 ${targetRows.length.toLocaleString()} 筆匯入完成！已依統編去重且完全保留既有跟進紀錄與拒收名單。`,
+        message: `✅ 全部 ${stagedRows.length.toLocaleString()} 筆匯入完成！已依統編去重且完全保留既有跟進紀錄與拒收名單。`,
       });
     }
 
@@ -245,9 +273,9 @@ export const ImportPage: React.FC = () => {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>📥 匯入與更新經濟部新設企業名單</h1>
+          <h1>📥 匯入與同步經濟部新設企業名單</h1>
           <p className="subtitle">
-            每月 14 日後更新：首次建議先匯最近 3 個月讓業務立刻使用，再補齊 12 個月（分批寫入、自動續傳、絕不覆蓋跟進紀錄）
+            只保留「最新三個月」做商業模式驗證：每月 14 日政府更新後自動／一鍵匯入最新一個月，名單頁預設永遠顯示最新三個月（分批寫入、絕不覆蓋跟進紀錄）
           </p>
         </div>
         <div className="official-links">
@@ -274,14 +302,16 @@ export const ImportPage: React.FC = () => {
       {quota && (
         <div className="card">
           <div className="section-title-row">
-            <strong>📊 Cloudflare D1 今日寫入額度（帳號共用額度｜{quota.resetNote}）</strong>
+            <strong>
+              📊 Cloudflare D1 今日寫入額度（帳號共用額度｜保留 ≥22,000 筆給其他應用｜{quota.resetNote}）
+            </strong>
             <span>
               已用 <strong>{quota.writesCount.toLocaleString()}</strong> / 安全上限{' '}
               <strong>{quota.dailyWriteLimit.toLocaleString()}</strong>（剩餘{' '}
               <strong style={{ color: quota.remainingWrites < 5000 ? '#b91c1c' : '#0f766e' }}>
                 {quota.remainingWrites.toLocaleString()}
               </strong>{' '}
-              筆）
+              次寫入）
             </span>
           </div>
           <div className="progress-track">
@@ -298,19 +328,53 @@ export const ImportPage: React.FC = () => {
         </div>
       )}
 
-      {/* 自動下載指令說明 */}
+      {/* 自動排程與一鍵同步最新月份 */}
       <div className="card">
-        <h3>⚡ 每月 14 日後快速取得官方 CSV</h3>
+        <div className="section-title-row">
+          <h3 style={{ margin: 0 }}>🔄 政府最新月份自動排程／一鍵同步（6047 公司＋6668 商業）</h3>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={syncingLatest}
+            onClick={handleSyncLatestOneClick}
+          >
+            {syncingLatest ? '⏳ 同步中...' : '🚀 一鍵同步最新月份'}
+          </button>
+        </div>
+        <p className="muted" style={{ margin: '8px 0 8px' }}>
+          系統已啟用 Worker 每日台灣時間 08:00–09:58 自動排程（Cron Trigger）：若超過當日安全額度會自動於隔日 08:00 後續傳；每月 14 日經濟部更新後會自動抓取最新公布月份入庫，名單頁預設永遠顯示最新三個月。
+        </p>
+        {syncState && (
+          <div className="muted" style={{ fontSize: 13 }}>
+            最新偵測公布月份：<strong>{syncState.latestPublishedYm || '尚未檢查'}</strong>
+            {syncState.lastCheckedAt
+              ? ` ｜ 上次檢查：${syncState.lastCheckedAt.slice(0, 16).replace('T', ' ')} UTC`
+              : ''}
+            {syncState.queuedBackfill && syncState.queuedBackfill.status !== 'completed' ? (
+              <div>
+                待續傳項目：<strong>{syncState.queuedBackfill.label}</strong>（
+                {syncState.queuedBackfill.processedRows.toLocaleString()} /{' '}
+                {syncState.queuedBackfill.totalRows.toLocaleString()} 筆，狀態：{syncState.queuedBackfill.status}）
+              </div>
+            ) : null}
+          </div>
+        )}
+        {syncMessage && (
+          <div className="alert-info" style={{ padding: 10, borderRadius: 6, marginTop: 10 }}>
+            <strong>{syncMessage}</strong>
+          </div>
+        )}
+      </div>
+
+      {/* 手動下載指令說明 */}
+      <div className="card">
+        <h3>⚡ 本機手動下載官方 CSV（備用）</h3>
         <p className="muted" style={{ margin: '4px 0 8px' }}>
-          在專案資料夾執行以下指令，自動將政府資料開放平臺（6047 公司＋6668 商業）最新 CSV 下載到 <code>data/raw/</code>（已列入 .gitignore 絕不上傳 GitHub）：
+          若需於本機下載最新月份 CSV 至 <code>data/raw/</code>（已列入 .gitignore 絕不上傳 GitHub），可執行：
         </p>
         <div className="code-snippet-row">
-          <code>npm run fetch:gov</code>
-          <span className="muted">（下載最新 3 個月，首次推薦）</span>
-        </div>
-        <div className="code-snippet-row" style={{ marginTop: 6 }}>
-          <code>npm run fetch:gov:12m</code>
-          <span className="muted">（下載滿 12 個月，背景補齊用）</span>
+          <code>npm run fetch:gov:latest</code>
+          <span className="muted">（下載政府目前最新公布月份）</span>
         </div>
       </div>
 
@@ -334,7 +398,7 @@ export const ImportPage: React.FC = () => {
             : '將 data/raw/ 中的一或多個官方 CSV 拖放至此，或點擊選擇檔案'}
         </p>
         <p className="muted">
-          自動偵測 UTF-8 / Big5 編碼、解析民國日期與縣市、預先評分，寫入前會先顯示預估筆數與寫入量。
+          自動偵測 UTF-8 / Big5 編碼、支援「公司所在地／商業所在地」、解析民國日期與縣市、預先評分，寫入前會顯示實際 D1 寫入量預估。
         </p>
         <label className="btn btn-outline">
           選擇 CSV 檔案（可多選）
@@ -359,29 +423,15 @@ export const ImportPage: React.FC = () => {
             已選檔案：{stagedFileNames.join('、')}
           </p>
 
-          <label className="checkbox-label" style={{ marginBottom: 12 }}>
-            <input
-              type="checkbox"
-              checked={onlyRecent3Months}
-              onChange={(e) => {
-                setOnlyRecent3Months(e.target.checked);
-                setResumeOffset(0);
-              }}
-            />
-            <span>
-              <strong>優先只匯最近 3 個月</strong>（業務立刻有名單可用；勾選取消即可補齊全部 {stagedRows.length.toLocaleString()} 筆）
-            </span>
-          </label>
-
           <div className="stats-grid-3">
             <div className="stat-box">
               <span className="stat-label">本次預計匯入家數</span>
               <strong className="stat-value">
-                {targetRows.length.toLocaleString()}
+                {stagedRows.length.toLocaleString()}
               </strong>
             </div>
             <div className="stat-box">
-              <span className="stat-label">預估 D1 寫入量</span>
+              <span className="stat-label">預估實際 D1 寫入量（含索引 7×）</span>
               <strong className="stat-value">
                 {estimatedWrites.toLocaleString()}
               </strong>
@@ -398,8 +448,8 @@ export const ImportPage: React.FC = () => {
           {exceedsTodayQuota && (
             <div className="alert-info" style={{ padding: 10, borderRadius: 6, marginBottom: 12 }}>
               <strong>
-                ℹ️ 預估寫入量（{estimatedWrites.toLocaleString()}）超過今日剩餘額度（
-                {quota?.remainingWrites.toLocaleString()}）。系統會先寫入最新月份的名單，額度用完時自動暫停存檔，明天 08:00 後可一鍵續傳！
+                ℹ️ 預估寫入量（{estimatedWrites.toLocaleString()}）超過今日剩餘安全額度（
+                {quota?.remainingWrites.toLocaleString()}）。系統會先寫入最新月份的名單，達到安全上限時自動暫停存檔（保留 ≥22,000 額度給其他應用），明天 08:00 後可續傳！
               </strong>
             </div>
           )}
@@ -474,8 +524,10 @@ export const ImportPage: React.FC = () => {
                         {cp.status === 'completed'
                           ? '已完成'
                           : cp.status === 'paused_quota'
-                            ? '額度暫停（明日 08:00 可續傳）'
-                            : '進行中'}
+                            ? '額度暫停（明日 08:00 自動續傳）'
+                            : cp.status === 'cancelled'
+                              ? '已取消（不在最新三個月）'
+                              : '進行中'}
                       </span>
                     </td>
                     <td>{cp.updated_at.slice(0, 16).replace('T', ' ')}</td>

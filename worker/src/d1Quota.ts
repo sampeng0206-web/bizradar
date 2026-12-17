@@ -1,5 +1,8 @@
 export const D1_HARD_DAILY_WRITE_LIMIT = 100_000;
-export const D1_DEFAULT_SAFE_WRITE_LIMIT = 80_000;
+// 預留至少 22,000 筆寫入額度給同 Cloudflare 帳號內其他應用（100,000 - 22,000 = 78,000）
+export const D1_DEFAULT_SAFE_WRITE_LIMIT = 78_000;
+// companies 資料表含主鍵與 5 個索引，每寫入 1 筆實際計為 7 次 D1 rows_written
+export const COMPANIES_WRITES_PER_ROW = 7;
 export const D1_QUOTA_ERROR_MESSAGE =
   '今日資料庫額度已用完，明天 08:00 後恢復';
 

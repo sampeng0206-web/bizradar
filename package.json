@@ -10,7 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "fetch:gov": "node scripts/fetch-gov-csv.mjs --months=3",
-    "fetch:gov:12m": "node scripts/fetch-gov-csv.mjs --months=12"
+    "fetch:gov:latest": "node scripts/fetch-gov-csv.mjs --months=1"
   },
   "dependencies": {
     "dexie": "^4.0.10",

@@ -220,6 +220,6 @@ export interface ImportCheckpointItem {
   file_name: string;
   total_rows: number;
   processed_rows: number;
-  status: 'in_progress' | 'paused_quota' | 'completed';
+  status: 'in_progress' | 'paused_quota' | 'completed' | 'cancelled';
   updated_at: string;
 }

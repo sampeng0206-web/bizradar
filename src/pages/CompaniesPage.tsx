@@ -19,14 +19,15 @@ export const CompaniesPage: React.FC = () => {
   const [items, setItems] = useState<CompanyListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [availableMonths, setAvailableMonths] = useState<string[]>([]);
+  const [latestThreeMonths, setLatestThreeMonths] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
 
-  // 篩選條件（預設依分數由高到低）
+  // 篩選條件（預設只顯示最新三個月、依分數由高到低）
   const [city, setCity] = useState('all');
   const [companyType, setCompanyType] = useState('all');
-  const [setupMonth, setSetupMonth] = useState('all');
+  const [setupMonth, setSetupMonth] = useState('recent3');
   const [statusFilter, setStatusFilter] = useState('all');
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<'score_desc' | 'date_desc'>('score_desc');
@@ -56,6 +57,7 @@ export const CompaniesPage: React.FC = () => {
       setItems(res.items);
       setTotal(res.total);
       setAvailableMonths(res.availableMonths);
+      setLatestThreeMonths(res.latestThreeMonths || res.availableMonths.slice(0, 3));
     } catch (err) {
       setError(err instanceof Error ? err.message : '載入名單失敗');
     } finally {
@@ -177,7 +179,11 @@ export const CompaniesPage: React.FC = () => {
         <div>
           <h1>📋 新設企業名單（已自動排除拒收與既有客戶）</h1>
           <p className="subtitle">
-            共 <strong>{total.toLocaleString()}</strong> 家符合條件 ｜ 預設依評分由高到低排序 ｜ 點列預覽建議卡或直接「加入跟進」
+            共 <strong>{total.toLocaleString()}</strong> 家符合條件
+            {setupMonth === 'recent3' && latestThreeMonths.length > 0
+              ? `（預設最新三個月：${latestThreeMonths[latestThreeMonths.length - 1]}～${latestThreeMonths[0]}）`
+              : ''}
+            {' ｜ 預設依評分由高到低排序 ｜ 點列預覽建議卡或直接「加入跟進」'}
           </p>
         </div>
         <div className="header-actions">
@@ -233,12 +239,19 @@ export const CompaniesPage: React.FC = () => {
               value={setupMonth}
               onChange={(e) => setSetupMonth(e.target.value)}
             >
-              <option value="all">全部月份</option>
+              <option value="recent3">
+                最新三個月（預設
+                {latestThreeMonths.length > 0
+                  ? `：${latestThreeMonths[latestThreeMonths.length - 1]}～${latestThreeMonths[0]}`
+                  : ''}
+                ）
+              </option>
               {availableMonths.map((m) => (
                 <option key={m} value={m}>
                   {m}
                 </option>
               ))}
+              <option value="all">全部已匯入月份（含歷史）</option>
             </select>
           </label>
 

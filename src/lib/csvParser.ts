@@ -109,7 +109,11 @@ export function autoMapHeaders(headers: string[]): {
       mapping.name = h;
     } else if (
       !mapping.address &&
-      (norm === '公司所在地' || norm === '商業地址' || norm === '地址' || norm === '所在地')
+      (norm === '公司所在地' ||
+        norm === '商業所在地' ||
+        norm === '商業地址' ||
+        norm === '地址' ||
+        norm === '所在地')
     ) {
       mapping.address = h;
     } else if (

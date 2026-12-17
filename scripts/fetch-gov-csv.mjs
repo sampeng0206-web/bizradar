@@ -3,9 +3,9 @@
  * 自動下載政府資料開放平臺（經濟部商工登記）公司／商業設立登記清冊（月份）CSV 至 data/raw/
  *
  * 用法：
- *   node scripts/fetch-gov-csv.mjs --months=3   # 首次快速取得最近 3 個月（預設）
- *   node scripts/fetch-gov-csv.mjs --months=12  # 背景補齊滿 12 個月
- *   node scripts/fetch-gov-csv.mjs --months=12 --force  # 強制重新下載
+ *   node scripts/fetch-gov-csv.mjs --months=3   # 取得政府目前已公布的最新 3 個月（預設）
+ *   node scripts/fetch-gov-csv.mjs --months=1   # 僅下載最新 1 個月（每月 14 日後更新用）
+ *   node scripts/fetch-gov-csv.mjs --months=3 --force  # 強制重新下載
  *
  * 資料來源：
  *   - 6047 公司設立登記清冊（月份）：https://data.gov.tw/dataset/6047
@@ -36,16 +36,17 @@ function parseArgs(argv) {
 
 function extractYmKey(text) {
   const s = String(text || '');
-  // 支援民國年月 (e.g. 115年10月、11510、114年12月) 或西元年月 (202610, 2026-10)
-  const rocMatch = /(1\d{2})\s*[年\-_/]?\s*(0?[1-9]|1[0-2])\s*月?/.exec(s);
+  // 支援西元年月 (2026年10月、2026-10、202610) — 注意先匹配 1[0-2] 再匹配 0?[1-9]
+  const adMatch = /(20\d{2})\s*[\-_/年]?\s*(1[0-2]|0?[1-9])\s*月?/.exec(s);
+  if (adMatch) {
+    return `${adMatch[1]}-${String(Number(adMatch[2])).padStart(2, '0')}`;
+  }
+  // 支援民國年月 (e.g. 115年10月、11510、114年12月)
+  const rocMatch = /(1\d{2})\s*[年\-_/]?\s*(1[0-2]|0?[1-9])\s*月?/.exec(s);
   if (rocMatch) {
     const year = Number(rocMatch[1]) + 1911;
     const month = String(Number(rocMatch[2])).padStart(2, '0');
     return `${year}-${month}`;
-  }
-  const adMatch = /(20\d{2})\s*[\-_/年]?\s*(0?[1-9]|1[0-2])/.exec(s);
-  if (adMatch) {
-    return `${adMatch[1]}-${String(Number(adMatch[2])).padStart(2, '0')}`;
   }
   return '0000-00';
 }
@@ -152,7 +153,7 @@ async function main() {
 
   console.log(
     `\n✅ 下載完成！新下載 ${downloaded} 檔，略過已存在 ${skipped} 檔。\n` +
-      `👉 請開啟商機雷達 PWA「匯入更新」頁，選擇 data/raw/ 中的 CSV 進行分批匯入（首次建議先匯最新 3 個月，再補齊 12 個月）。`
+      `👉 請開啟商機雷達 PWA「匯入」頁，選擇 data/raw/ 中的最新 3 個月 CSV 或點擊「一鍵同步最新月份」匯入。`
   );
 }
 

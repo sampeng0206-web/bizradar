@@ -251,13 +251,14 @@ export function fetchCompanies(params: {
   pageSize: number;
   items: CompanyListItem[];
   availableMonths: string[];
+  latestThreeMonths?: string[];
 }> {
   const sp = new URLSearchParams();
   if (params.city && params.city !== 'all') sp.set('city', params.city);
   if (params.companyType && params.companyType !== 'all') {
     sp.set('companyType', params.companyType);
   }
-  if (params.setupMonth && params.setupMonth !== 'all') {
+  if (params.setupMonth) {
     sp.set('setupMonth', params.setupMonth);
   }
   if (params.status && params.status !== 'all') sp.set('status', params.status);
@@ -469,6 +470,58 @@ export function fetchImportCheckpoints(): Promise<{
   checkpoints: ImportCheckpointItem[];
 }> {
   return apiRequest('/api/import/checkpoints');
+}
+
+export interface GovSyncStatusResponse {
+  ok: boolean;
+  syncState: {
+    lastCheckedDate: string;
+    lastCheckedAt: string;
+    latestPublishedYm: string;
+    datasets: Record<
+      string,
+      {
+        ym: string;
+        description: string;
+        offset: number;
+        totalRows: number;
+        status: 'in_progress' | 'paused_quota' | 'completed';
+        updatedAt: string;
+      }
+    >;
+    queuedBackfill?: {
+      label: string;
+      month: string;
+      totalRows: number;
+      processedRows: number;
+      status: 'in_progress' | 'paused_quota' | 'completed';
+      updatedAt: string;
+    } | null;
+  };
+  quota: D1QuotaStatus;
+}
+
+export function fetchGovSyncStatus(): Promise<GovSyncStatusResponse> {
+  return apiRequest('/api/import/sync-status');
+}
+
+export function triggerGovSyncLatest(params?: {
+  forceCheck?: boolean;
+  maxRows?: number;
+}): Promise<{
+  ok: boolean;
+  action: 'noop' | 'synced_gov' | 'synced_backfill' | 'paused_quota' | 'error';
+  message: string;
+  processedInTick: number;
+  rowsWrittenInTick: number;
+  hasMoreWork: boolean;
+  state: GovSyncStatusResponse['syncState'];
+  quota: D1QuotaStatus;
+}> {
+  return apiRequest('/api/import/sync-latest', {
+    method: 'POST',
+    body: params || { forceCheck: true, maxRows: 252 },
+  });
 }
 
 export function importLegacyBatch(payload: {

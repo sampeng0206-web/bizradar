@@ -1,10 +1,12 @@
 import { Webhook } from 'svix';
 import {
+  COMPANIES_WRITES_PER_ROW,
   D1_QUOTA_ERROR_MESSAGE,
   getD1QuotaStatus,
   isD1QuotaError,
   recordD1Writes,
 } from './d1Quota';
+import { getGovSyncState, runGovSyncTick } from './govSync';
 import {
   ACTIVITY_TYPES,
   calculateNextBusinessDay1800,
@@ -1352,11 +1354,11 @@ export default {
         );
       }
 
-      // 2d. GET /api/companies -> 名單篩選（預設分數高到低、排除拒收與既有客戶）
+      // 2d. GET /api/companies -> 名單篩選（預設最新三個月、分數高到低、排除拒收與既有客戶）
       if (path === '/api/companies' && method === 'GET') {
         const city = (url.searchParams.get('city') || '').trim();
         const companyType = (url.searchParams.get('companyType') || '').trim();
-        const setupMonth = (url.searchParams.get('setupMonth') || '').trim();
+        const setupMonth = (url.searchParams.get('setupMonth') || 'recent3').trim();
         const statusFilter = (url.searchParams.get('status') || '').trim();
         const keyword = (url.searchParams.get('keyword') || '').trim();
         const minScore = Number(url.searchParams.get('minScore') || '0');
@@ -1368,6 +1370,12 @@ export default {
           Math.max(10, Number(url.searchParams.get('pageSize') || '50'))
         );
         const offset = (page - 1) * pageSize;
+
+        const monthsRes = await env.DB.prepare(
+          "SELECT DISTINCT setup_month FROM companies WHERE setup_month != '' ORDER BY setup_month DESC LIMIT 24"
+        ).all<{ setup_month: string }>();
+        const availableMonths = (monthsRes.results || []).map((m) => m.setup_month);
+        const latestThreeMonths = availableMonths.slice(0, 3);
 
         const whereClauses: string[] = [
           's.key IS NULL',
@@ -1384,7 +1392,14 @@ export default {
           whereClauses.push('c.company_type = ?');
           binds.push(companyType);
         }
-        if (setupMonth && setupMonth !== 'all') {
+        if (setupMonth === 'recent3') {
+          if (latestThreeMonths.length > 0) {
+            whereClauses.push(
+              `c.setup_month IN (${latestThreeMonths.map(() => '?').join(',')})`
+            );
+            binds.push(...latestThreeMonths);
+          }
+        } else if (setupMonth && setupMonth !== 'all') {
           whereClauses.push('c.setup_month = ?');
           binds.push(setupMonth);
         }
@@ -1423,7 +1438,7 @@ export default {
           WHERE ${whereSql}
         `;
 
-        const [countRow, listRes, monthsRes] = await Promise.all([
+        const [countRow, listRes] = await Promise.all([
           env.DB.prepare(`SELECT COUNT(*) AS total ${baseFrom}`)
             .bind(...binds)
             .first<{ total: number }>(),
@@ -1456,9 +1471,6 @@ export default {
               phone: string | null;
               recommended_services: string | null;
             }>(),
-          env.DB.prepare(
-            "SELECT DISTINCT setup_month FROM companies WHERE setup_month != '' ORDER BY setup_month DESC LIMIT 24"
-          ).all<{ setup_month: string }>(),
         ]);
 
         const items = (listRes.results || []).map((r) => ({
@@ -1489,7 +1501,8 @@ export default {
             page,
             pageSize,
             items,
-            availableMonths: (monthsRes.results || []).map((m) => m.setup_month),
+            availableMonths,
+            latestThreeMonths,
           },
           200,
           cors.headers
@@ -2505,7 +2518,7 @@ export default {
         }
 
         const quota = await getD1QuotaStatus(env.DB, env.D1_DAILY_WRITE_LIMIT);
-        const estimatedWrites = rows.length + 2;
+        const estimatedWrites = rows.length * COMPANIES_WRITES_PER_ROW + 4;
         const nowIso = new Date().toISOString();
 
         if (quota.remainingWrites < estimatedWrites) {
@@ -2612,8 +2625,18 @@ export default {
           );
         }
 
-        await env.DB.batch(stmts);
-        await recordD1Writes(env.DB, rows.length + (body.jobId ? 1 : 0));
+        const batchResults = await env.DB.batch(stmts);
+        let measuredWrites = 0;
+        for (const r of batchResults) {
+          measuredWrites += Number(
+            (r.meta as { rows_written?: number } | undefined)?.rows_written || 0
+          );
+        }
+        const actualWrites = Math.max(
+          measuredWrites,
+          rows.length * COMPANIES_WRITES_PER_ROW + (body.jobId ? 2 : 0)
+        );
+        await recordD1Writes(env.DB, actualWrites);
         const nextQuota = await getD1QuotaStatus(env.DB, env.D1_DAILY_WRITE_LIMIT);
 
         return jsonResponse(
@@ -2637,6 +2660,43 @@ export default {
         return jsonResponse(
           { ok: true, checkpoints: res.results || [] },
           200,
+          cors.headers
+        );
+      }
+
+      // 2p-2. GET /api/import/sync-status -> 查詢政府最新月份自動同步狀態
+      if (path === '/api/import/sync-status' && method === 'GET') {
+        const [syncState, quota] = await Promise.all([
+          getGovSyncState(env.DB),
+          getD1QuotaStatus(env.DB, env.D1_DAILY_WRITE_LIMIT),
+        ]);
+        return jsonResponse(
+          { ok: true, syncState, quota },
+          200,
+          cors.headers
+        );
+      }
+
+      // 2p-3. POST /api/import/sync-latest -> 一鍵同步政府最新月份（6047 公司＋6668 商業）
+      if (path === '/api/import/sync-latest' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as {
+          forceCheck?: boolean;
+          maxRows?: number;
+        };
+        const result = await runGovSyncTick({
+          db: env.DB,
+          configuredWriteLimit: env.D1_DAILY_WRITE_LIMIT,
+          forceCheck: body.forceCheck !== false,
+          maxRows: body.maxRows || 252,
+        });
+        const status = result.action === 'paused_quota' ? 429 : result.ok ? 200 : 502;
+        return jsonResponse(
+          {
+            ...result,
+            code: result.action === 'paused_quota' ? 'D1_DAILY_QUOTA_EXCEEDED' : undefined,
+            error: result.action === 'paused_quota' ? result.message : undefined,
+          },
+          status,
           cors.headers
         );
       }
@@ -3303,5 +3363,20 @@ export default {
         cors.headers
       );
     }
+  },
+
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<void> {
+    ctx.waitUntil(
+      runGovSyncTick({
+        db: env.DB,
+        configuredWriteLimit: env.D1_DAILY_WRITE_LIMIT,
+        forceCheck: false,
+        maxRows: 324,
+      })
+    );
   },
 };
